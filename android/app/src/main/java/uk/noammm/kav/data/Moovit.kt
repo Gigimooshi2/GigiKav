@@ -824,10 +824,14 @@ object Moovit {
                     shape = decodePolyline(jRec(inner, "3")?.let { jStr(it, "2") }),
                 )
             }
-            8 -> Leg(
-                LegKind.WALK, dep = dep, arr = arr,
-                toStop = (jInt(inner, "2") ?: -1L).toInt(), pathway = true,
-            )
+            8 -> {
+                // Kav Beta: what Moovit sends for a walk inside a station, to find the exit's name in it.
+                if (uk.noammm.kav.Beta.on) android.util.Log.i("KavPathway", inner.toString().take(3000))
+                Leg(
+                    LegKind.WALK, dep = dep, arr = arr,
+                    toStop = (jInt(inner, "2") ?: -1L).toInt(), pathway = true,
+                )
+            }
             2 -> waitOf(inner)
             9 -> {
                 val options = ArrayList<Leg>()

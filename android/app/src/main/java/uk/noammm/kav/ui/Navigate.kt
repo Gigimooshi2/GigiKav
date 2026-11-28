@@ -514,18 +514,30 @@ internal fun StepCard(
             ) {
                 // Which station door: out of the station you just rode to, or into the one you're heading for.
                 val door = step.exitAt ?: step.enterAt
-                if (door != null) {
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                    LaunchedEffect(door) { uk.noammm.kav.data.StationDoors.lookup(ctx, door) }
-                    uk.noammm.kav.data.StationDoors.label(door)?.let { name ->
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                // No door from Moovit (often so on the light rail): the station's door this walk goes through.
+                fun railish(ride: Moovit.Leg?) = ride != null && legMode(ride, r) in setOf(Mode.TRAM, Mode.SUBWAY, Mode.TRAIN)
+                val prevRide = (steps.getOrNull(stepIndex - 1) as? Step.Ride)?.ride
+                val along: Pair<Pair<Double, Double>, List<Pair<Double, Double>>>? = if (door != null || step.leg.shape.size < 2) null else when {
+                    railish(prevRide) -> step.leg.shape.first() to step.leg.shape.take(12)
+                    railish(step.toRide) -> step.leg.shape.last() to step.leg.shape.takeLast(12)
+                    else -> null
+                }
+                if (along != null) LaunchedEffect(along) { uk.noammm.kav.data.StationDoors.lookupAlong(ctx, along.first, along.second) }
+                val doorName = if (door != null) uk.noammm.kav.data.StationDoors.label(door)
+                    else along?.let { uk.noammm.kav.data.StationDoors.names[uk.noammm.kav.data.StationDoors.alongKey(it.first, it.second)] }?.takeIf { it.isNotBlank() }
+                val leaving = step.exitAt != null || (door == null && railish(prevRide))
+                if (door != null) LaunchedEffect(door) { uk.noammm.kav.data.StationDoors.lookup(ctx, door) }
+                if (doorName != null) {
+                    doorName.let { name ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = K.gap2)) {
                             Icon(
-                                if (step.exitAt != null) Icons.AutoMirrored.Rounded.Logout else Icons.AutoMirrored.Rounded.Login,
+                                if (leaving) Icons.AutoMirrored.Rounded.Logout else Icons.AutoMirrored.Rounded.Login,
                                 null, tint = K.accent, modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(K.gap2))
                             Text(
-                                (if (step.exitAt != null) T("Leave the station by ", "צאו מהתחנה דרך ") else T("Enter the station by ", "היכנסו לתחנה דרך ")) + name,
+                                (if (leaving) T("Leave the station by ", "צאו מהתחנה דרך ") else T("Enter the station by ", "היכנסו לתחנה דרך ")) + name,
                                 fontSize = 14.sp, color = K.text, fontWeight = FontWeight.Medium,
                             )
                         }
