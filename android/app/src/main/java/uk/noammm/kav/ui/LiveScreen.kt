@@ -171,7 +171,8 @@ private class Tracked(
     val tripId get() = arrival.tripId
     val number get() = line?.number?.ifBlank { null } ?: if (pending) "…" else "#${arrival.lineId}"
     val pending get() = line == null && !looked
-    val eta get() = arrival.rtUtc.takeIf { it > 0 } ?: arrival.staticUtc
+    // Live, else Moovit's statistical estimate, else the timetable: the same time the trip cards use.
+    val eta get() = arrival.departure().timeUtc
 }
 
 @Composable

@@ -376,7 +376,56 @@ internal fun liveArrival(steps: List<Step>, index: Int, journey: ActiveJourney, 
     val next = (index until steps.size).firstOrNull { steps[it] is Step.Wait } ?: return planned to false
     val w = steps[next] as Step.Wait
     val (ride, wait) = boardingChoice(w.ride, w.wait, journey.chosen[w.legIndex] ?: 0)
-    val dep = r.departures(ride, wait).firstOrNull { it.tripId == ride.tripId }?.takeIf { it.live }
-        ?: return planned to false
-    return planned + (dep.timeUtc - ride.dep).coerceAtLeast(-120) to true
+    // The bus you'll catch (the same one the cards and the floating window show), not just the planned trip.
+    val dep = catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now))
+    if (!dep.live && dep.tripId == ride.tripId) return planned to false
+    return planned + (dep.timeUtc - ride.dep).coerceAtLeast(-120) to dep.live
+}
+
+
+/*
+ * One answer per fact, for every surface (step cards, header, floating window, notification, alerts):
+ *  - a bus leaving: minutes rounded DOWN ("now" under a minute), as the departure boards show them;
+ *  - getting off / arriving: minutes rounded UP, so it never says you're there before you are.
+ */
+
+/** Whole minutes until [t], rounded up (arrivals and get-off times). */
+internal fun minsUp(t: Long, now: Long): Long = ((t - now + 59) / 60).coerceAtLeast(0)
+
+/** When you can be at the boarding stop of the next wait after step [index]: now plus the walking left. */
+internal fun readyAt(steps: List<Step>, index: Int, fix: Fix?, now: Long): Long {
+    val next = (index until steps.size).firstOrNull { steps[it] is Step.Wait } ?: return now
+    var t = now
+    for (i in index until next) {
+        val w = steps[i] as? Step.Walk ?: continue
+        t += 60L * (if (i == index) walkLeft(w.leg, fix, now).second else w.leg.minutes)
+    }
+    return t
+}
+
+/**
+ * The departure you'll actually catch for [ride]: the first on the stop's live board that leaves once
+ * you can be there ([readyAt]), which may be an earlier or a later bus than the planned one.
+ * (With bus_status switched off in a beta: the planned trip, as before.)
+ */
+internal fun catchDeparture(r: Moovit.Resolved, ride: Moovit.Leg, wait: Moovit.Leg?, now: Long, readyAt: Long = now): Moovit.Departure {
+    val first = waitDeparture(r, ride, wait, now)
+    if (!uk.noammm.kav.Beta.shipped(FLAG_BUS_STATUS) || readyAt <= now + 30) return first
+    return r.departures(ride, wait).filter { it.timeUtc >= readyAt - 30 && it.status != 3 }.minByOrNull { it.timeUtc } ?: first
+}
+
+/**
+ * Stops left on [ride]: counted from where you are on the route (your bus's record, see myBus);
+ * if you can't be placed on it, from the estimated time left; before it leaves, the whole ride.
+ */
+internal fun stopsLeft(ride: Moovit.Leg, names: Map<Int, Moovit.StopInfo>, r: Moovit.Resolved, fix: Fix?, now: Long): Int? {
+    val n = ride.stops.size
+    if (n < 2) return null
+    val aboard = fix?.let { it.isFresh(now) && it.aboard(ride.shape) } == true
+    val progress = if (aboard) stopsProgress(ride, names, myBus(ride, fix, now, r) ?: r.arrival(ride), fix, now) else -1f
+    if (progress >= 1f) return (n - progress.toInt()).coerceIn(0, n - 1)
+    val eta = rideEta(ride, fix, now, r)
+    if (eta != null && ride.arr > ride.dep && now >= ride.dep)
+        return kotlin.math.ceil((eta - now).toDouble() / (ride.arr - ride.dep) * (n - 1)).toInt().coerceIn(0, n - 1)
+    return n - 1
 }

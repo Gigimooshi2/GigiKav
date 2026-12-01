@@ -625,8 +625,8 @@ private fun Shell(model: KavModel) {
             when (val step = steps.getOrNull(model.journeyStep.coerceIn(0, steps.lastIndex))) {
                 is Step.Wait -> {
                     val (ride, wait) = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0)
-                    val dep = r.departures(ride, wait).firstOrNull { it.tripId == ride.tripId }
-                    val at = dep?.timeUtc ?: ride.dep
+                    // The bus the waiting card shows, not just the planned trip.
+                    val at = waitDeparture(r, ride, wait, now).timeUtc
                     val line = ride.shortName.ifBlank { r.line(ride.lineId)?.number.orEmpty() }
                     if (at - now in 0..90 && line.isNotBlank() && fired.add("wait-${step.legIndex}")) {
                         TripService.alert(
@@ -637,10 +637,10 @@ private fun Shell(model: KavModel) {
                 }
                 is Step.Ride -> {
                     val (ride, _) = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0)
-                    val total = ride.stops.size
-                    val progress = stopsProgress(ride, r.stops, r.arrival(ride), model.fix, now)
-                    val nearEnd = (progress >= 0 && total >= 2 && progress >= total - 1f) ||
-                        (progress < 0 && ride.arr - now in 0..120)
+                    // Same count and time as the ride card: your bus (myBus), its live prediction.
+                    val left = stopsLeft(ride, r.stops, r, model.fix, now)
+                    val eta = rideEta(ride, model.fix, now, r) ?: ride.arr
+                    val nearEnd = (left != null && left <= 1 && eta - now <= 180) || eta - now in 0..60
                     if (nearEnd && fired.add("ride-${step.legIndex}")) {
                         TripService.alert(
                             ctx, T("Get off at the next stop", "רדו בתחנה הבאה"),

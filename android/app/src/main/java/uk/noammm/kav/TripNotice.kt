@@ -20,6 +20,8 @@ import uk.noammm.kav.ui.FLAG_BUS_STATUS
 import uk.noammm.kav.ui.busStatus
 import uk.noammm.kav.ui.waitArrival
 import uk.noammm.kav.ui.waitDeparture
+import uk.noammm.kav.ui.walkLeft
+import uk.noammm.kav.ui.liveArrival
 import uk.noammm.kav.ui.K
 import uk.noammm.kav.ui.Mode
 import uk.noammm.kav.ui.Step
@@ -169,6 +171,8 @@ internal fun tripNotice(journey: ActiveJourney, current: Int, fix: Fix?, now: Lo
         is Step.Walk -> {
             val next = (steps.drop(index + 1).firstOrNull { it is Step.Wait } as? Step.Wait)
                 ?.takeIf { step.toRide != null }?.let { pick(it.ride, it.wait, it.legIndex).first }
+            // Distance left as the walk card and the floating window count it.
+            val togo = distanceLabel(walkLeft(step.leg, fix, now).first.toDouble())
             Say(
                 "$togo · ${place(step.toStop)}",
                 next?.let { T("Walk, then ${lineName(it)}", "הליכה, ואז ${lineName(it)}") }
@@ -227,7 +231,8 @@ internal fun tripNotice(journey: ActiveJourney, current: Int, fix: Fix?, now: Lo
         }
     }
     return TripNotice(
-        say.title, say.text, T("Arrive ${time(journey.trip.arr)}", "הגעה ב-${time(journey.trip.arr)}"),
+        // The same live-adjusted arrival as the trip screen's header and the floating window.
+        say.title, say.text, liveArrival(steps, index, journey, fix, now).first.let { T("Arrive ${time(it)}", "הגעה ב-${time(it)}") },
         say.chip, parts, progress, say.glyph, say.tint,
     )
 }
