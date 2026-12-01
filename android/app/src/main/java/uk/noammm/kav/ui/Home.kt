@@ -326,7 +326,7 @@ private fun JourneyCard(model: KavModel, journey: ActiveJourney, onResume: () ->
     LaunchedEffect(journey.trip) {
         while (true) {
             now = System.currentTimeMillis() / 1000
-            kotlinx.coroutines.delay(15_000)
+            kotlinx.coroutines.delay(1_000)
         }
     }
     val steps = remember(journey.trip, journey.fromLabel, journey.toLabel) {
@@ -417,7 +417,8 @@ internal fun stepInstruction(step: Step, journey: ActiveJourney, lastLeg: Boolea
                 stop(ride.fromStop),
                 // Beta: the bus's real state (real GPS vs. only the timetable) instead of the time's state.
                 (uk.noammm.kav.Beta.shipped(FLAG_BUS_STATUS).takeIf { it }
-                    ?.let { busStatus(waitArrival(r, ride, departure), now)?.takeIf { s -> s.state != BusState.LIVE }?.short }
+                    // Live too: a real bus without a time of its own read "Scheduled" here but "Live" on the card.
+                    ?.let { busStatus(waitArrival(r, ride, departure), now)?.short }
                     ?: depStateLabel(departure)) + " · " + whenLabel(departure.timeUtc, now),
             ).joinToString(" · ")
         }

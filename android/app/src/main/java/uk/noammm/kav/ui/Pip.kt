@@ -32,7 +32,8 @@ fun PipOverlay(model: KavModel) {
     val journey = model.activeJourney
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(Unit) {
-        while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(15_000) }
+        // Every second, like the trip screen: a 15 s old clock showed a minute more than the card.
+        while (true) { now = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(1_000) }
     }
     Box(Modifier.fillMaxSize().background(K.bg), contentAlignment = Alignment.CenterStart) {
         if (journey == null) {
@@ -171,8 +172,8 @@ private fun pipCells(
     if (step !is Step.Start && step !is Step.Walk && step !is Step.Ride) return emptyList()
     val hm = SimpleDateFormat("HH:mm", Locale.US)
     fun until(t: Long): String {
-        // Rounded up, like the step card, so the two never disagree by a minute.
-        val m = ((t - now + 59) / 60).toInt()
+        // Get-off times rounded up, like the step card (minsUp).
+        val m = minsUp(t, now).toInt()
         return when {
             m <= 0 -> T("now", "עכשיו")
             m < 60 -> T("$m min", "$m דק׳")
@@ -188,19 +189,7 @@ private fun pipCells(
     if (step is Step.Ride) {
         val ride = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0).first
         val gps = rideEta(ride, fix, now, r)
-        // Stops left: counted from where you are on the route; if that can't be placed, from the
-        // estimated time left; else the whole ride.
-        val n = ride.stops.size
-        val aboard = fix?.let { it.isFresh(now) && it.aboard(ride.shape) } == true
-        val progress = if (aboard) stopsProgress(ride, names, r.arrival(ride), fix, now) else -1f
-        val left = when {
-            n < 2 -> null
-            progress >= 1f -> (n - progress.toInt()).coerceIn(0, n - 1)
-            gps != null && ride.arr > ride.dep ->
-                kotlin.math.ceil((gps - now).toDouble() / (ride.arr - ride.dep) * (n - 1)).toInt().coerceIn(0, n - 1)
-            now < ride.dep -> n - 1
-            else -> null
-        }
+        val left = stopsLeft(ride, names, r, fix, now)
         val label = T("Get off", "ירידה") + (left?.let { l ->
             " · " + when (l) { 0 -> T("here", "כאן"); 1 -> T("next stop", "התחנה הבאה"); else -> T("$l stops", "$l תחנות") }
         } ?: "")
@@ -223,11 +212,16 @@ private fun pipCells(
     if (next != null) {
         val w = steps[next] as Step.Wait
         val (ride, wait) = boardingChoice(w.ride, w.wait, journey.chosen[w.legIndex] ?: 0)
-        val dep = r.departures(ride, wait).firstOrNull { it.tripId == ride.tripId }
-            ?: Moovit.Departure(ride.tripId, ride.dep)
+        // The bus you'll catch once you're at the stop, counted down like the departure boards.
+        val dep = catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now))
+        val m = ((dep.timeUtc - now) / 60).toInt()
         out.add(
             if (dep.status == 3) PipCell(line(ride), T("cancelled", "מבוטל"))
-            else PipCell(line(ride) + " " + T("arrives", "מגיע"), until(dep.timeUtc), tint = depTintOrNull(dep))
+            else PipCell(
+                line(ride) + " " + T("leaves", "יוצא"),
+                when { m <= 0 -> T("now", "עכשיו"); m < 60 -> T("$m min", "$m דק׳"); else -> hm.format(Date(dep.timeUtc * 1000)) },
+                tint = depTintOrNull(dep),
+            )
         )
     }
     return out

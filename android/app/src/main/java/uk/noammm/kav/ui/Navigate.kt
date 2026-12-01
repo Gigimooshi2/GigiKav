@@ -260,7 +260,7 @@ fun NavigateScreen(
                     Column(Modifier.weight(1f)) {
                         Text(T("Your trip", "הנסיעה שלכם"), fontSize = 17.sp, color = K.text, fontWeight = FontWeight.SemiBold)
                         val arrive = journey?.let { liveArrival(steps, model.journeyStep.coerceIn(0, steps.lastIndex), it, model.fix, now).first } ?: trip.arr
-                        Text("${dur((arrive - now).toInt().coerceAtLeast(0))} · ${hm.format(Date(arrive * 1000))}",
+                        Text("${durUp((arrive - now).toInt().coerceAtLeast(0))} · ${hm.format(Date(arrive * 1000))}",
                             fontSize = 12.sp, color = K.muted, maxLines = 1)
                     }
                     RerouteToggle(glass = false, dest = trip.legs.lastOrNull { it.shape.isNotEmpty() }?.shape?.lastOrNull())
@@ -373,7 +373,7 @@ private fun MvNavigate(
             val arrive = journey?.let { liveArrival(steps, currentStep, it, fix, now).first } ?: trip.arr
             MvTopBar(
                 T("Live Directions", "ניווט LIVE"), onBack = onExit, color = Mv.green, centred = true,
-                subtitle = T.ltr("${hm.format(Date(arrive * 1000))} • ${dur((arrive - now).toInt().coerceAtLeast(0))}"),
+                subtitle = T.ltr("${hm.format(Date(arrive * 1000))} • ${durUp((arrive - now).toInt().coerceAtLeast(0))}"),
             ) {
                 RerouteToggle(glass = false, dest = trip.legs.lastOrNull { it.shape.isNotEmpty() }?.shape?.lastOrNull())
                 MvIconButton(T("Show trip plan", "הצגת המסלול"), onPlan) { PlanGlyph(Color.White) }
@@ -649,12 +649,12 @@ internal fun StepCard(
             val arrival = r.arrival(ride)
             // While you're on it, what's left: same estimate as the popup (GPS along the route, else the clock).
             val progress = if (active) stopsProgress(ride, names, arrival, fix, now) else -1f
-            val aboard = active && fix?.let { it.isFresh(now) && it.aboard(ride.shape) } == true
-            val stopsLeft = if (aboard && progress >= 1f) (stops.size - progress.toInt()).coerceAtLeast(0) else stops.size - 1
+            // Same count as the floating window (stopsLeft); before the ride, all of it.
+            val stopsLeft = (if (active) stopsLeft(ride, names, r, fix, now) else null) ?: (stops.size - 1)
             val minLeft = if (!active) ride.minutes else {
                 // No live source and the timetable says you're already there: don't claim "0 min".
                 val eta = rideEta(ride, fix, now, r) ?: ride.arr.takeIf { now >= ride.dep && it > now }
-                eta?.let { ((it - now + 59) / 60).toInt().coerceAtLeast(0) } ?: if (now >= ride.arr) -1 else ride.minutes
+                eta?.let { minsUp(it, now).toInt() } ?: if (now >= ride.arr) -1 else ride.minutes
             }
             Card(
                 T("Ride $stopsLeft stops to", "נסיעה $stopsLeft תחנות אל").takeIf { stopsLeft > 0 } ?: T("Ride to", "נסיעה אל"),
@@ -929,6 +929,9 @@ internal fun NavigateMap(
         val found = (if (riding) myBus(l, fix, now, r)?.takeIf { it.hasLocation } else null)
             // On a bus Kav can't match right now: show none rather than the planned trip, which
             // may be the next bus along, behind you (the marker jumped between the two).
+            // Waiting: the bus you'd catch, the one the card's status describes, not just the planned trip.
+            ?: (if (step is Step.Wait && l.tripId == chosenRide?.tripId)
+                waitArrival(r, l, waitDeparture(r, l, step.wait, now))?.takeIf { it.hasLocation } else null)
             ?: (if (aboard) null else r.arrival(l)?.takeIf { it.hasLocation }
                 ?: r.live[Moovit.ArrivalKey(l.toStop, l.tripId)]?.takeIf { it.hasLocation })
             ?: return null

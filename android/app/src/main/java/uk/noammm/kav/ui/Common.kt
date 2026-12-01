@@ -49,6 +49,9 @@ val LocalServiceAlertOpener = staticCompositionLocalOf<(Int, String) -> Unit> { 
 
 fun hhmm(s: Int): String = "%02d:%02d".format((s / 3600) % 24, (s / 60) % 60)
 
+/** [dur] for a countdown: rounded up to the minute, like the step cards. */
+fun durUp(s: Int): String = dur(((s + 59) / 60) * 60)
+
 fun dur(s: Int): String =
     if (s >= 3600) T(
         "${s / 3600}h ${((s % 3600) / 60.0).roundToInt()}m",
