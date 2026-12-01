@@ -553,6 +553,21 @@ internal fun StepCard(
                     platform = step.toRide?.let { r.platform(it) }.orEmpty(),
                     stopId = step.toStop,
                 )
+                // Walking to a stop: the bus you're going for and when it leaves, the same times the
+                // waiting card shows, and when you'll be there to compare.
+                (steps.getOrNull(stepIndex + 1) as? Step.Wait)?.let { w ->
+                    val (ride, wait) = boardingChoice(w.ride, w.wait, chosen[w.legIndex] ?: 0)
+                    Spacer(Modifier.height(K.gap2))
+                    Box(Modifier.height(1.dp).fillMaxWidth().background(K.border))
+                    Spacer(Modifier.height(K.gap2))
+                    LineRow(ride, r)
+                    Spacer(Modifier.height(K.gap2))
+                    DepartureTimes(r.departures(ride, wait), now)
+                    if (active && leftMin >= 1) Text(
+                        T("You're at the stop in $leftMin min", "אתם בתחנה בעוד $leftMin דק׳"),
+                        fontSize = 12.sp, color = K.dim, modifier = Modifier.padding(top = K.gap1),
+                    )
+                }
             }
         }
 
@@ -860,7 +875,7 @@ private fun followFor(
 }
 
 @Composable
-private fun NavigateMap(
+internal fun NavigateMap(
     trip: Moovit.Itinerary,
     r: Moovit.Resolved,
     step: Step?,
@@ -872,6 +887,8 @@ private fun NavigateMap(
     following: Boolean = true,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    /** The floating window: just the map, following you, no buttons or legend. */
+    compact: Boolean = false,
 ) {
     val picked = chosenLegs(trip, chosen)
     val legs = picked.filter { it.shape.size >= 2 }
@@ -1097,7 +1114,7 @@ private fun NavigateMap(
     val framePadding = PaddingValues(
         start = contentPadding.calculateStartPadding(layoutDir) + K.gap3,
         top = contentPadding.calculateTopPadding() + K.gap2,
-        end = contentPadding.calculateEndPadding(layoutDir) + K.gap3 + MAP_BUTTON + K.gap2,
+        end = contentPadding.calculateEndPadding(layoutDir) + K.gap3 + if (compact) 0.dp else MAP_BUTTON + K.gap2,
         bottom = contentPadding.calculateBottomPadding() + K.gap2,
     )
     Box(modifier) {
@@ -1112,6 +1129,7 @@ private fun NavigateMap(
             recenterOn = here, contentPadding = framePadding, follow = if (manual) null else follow,
             geometry = geometry, live = live,
         )
+        if (compact) return@Box
         if (dual) GpsLegend(Modifier.align(Alignment.TopStart).padding(top = contentPadding.calculateTopPadding() + K.gap2, start = K.gap3))
         Column(
             Modifier.align(Alignment.CenterEnd)

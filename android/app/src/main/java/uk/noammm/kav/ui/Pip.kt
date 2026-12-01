@@ -63,6 +63,35 @@ fun PipOverlay(model: KavModel) {
         val stopNames = journey.resolved.stops + rememberStopNames(rideStops)
         val cells = pipCells(steps, index, journey, model.fix, now, stopNames)
         val showDetail = cells.isEmpty() || steps[index] !is Step.Walk
+        // Walking: the map, following you, like Google Maps' walking window; the step along the bottom.
+        if (steps[index] is Step.Walk && uk.noammm.kav.Beta.shipped(FLAG_PIP_MAP)) {
+            NavigateMap(
+                journey.trip, journey.resolved, steps[index], journey.chosen, model.here, model.fix, model.heading, now,
+                following = true, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 46.dp), compact = true,
+            )
+            val (arrive, liveArrive) = liveArrival(steps, index, journey, model.fix, now)
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().background(K.bg.copy(alpha = .88f))
+                    .padding(horizontal = K.gap3, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 13.sp, lineHeight = 16.sp, color = K.text, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (cells.isNotEmpty()) Text(
+                        cells.joinToString("  ·  ") { it.value }, fontSize = 12.sp, lineHeight = 15.sp, color = K.dim,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(K.gap2))
+                Text(
+                    SimpleDateFormat("HH:mm", Locale.US).format(Date(arrive * 1000)),
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (liveArrive) K.live else K.text,
+                )
+            }
+            return@Box
+        }
         Row(Modifier.fillMaxSize().padding(horizontal = K.gap3, vertical = K.gap2), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(4.dp).fillMaxHeight(.7f).clip(RoundedCornerShape(999.dp)).background(K.accent))
             Spacer(Modifier.width(K.gap3))
@@ -124,6 +153,9 @@ fun PipOverlay(model: KavModel) {
         }
     }
 }
+
+/** The map in the floating window while walking; on for everyone, can be switched off in the beta. */
+const val FLAG_PIP_MAP = "pip_map"
 
 private class PipCell(val label: String, val value: String, val tint: androidx.compose.ui.graphics.Color? = null)
 
