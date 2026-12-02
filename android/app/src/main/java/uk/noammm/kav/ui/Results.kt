@@ -358,7 +358,8 @@ private fun departLabels(deps: List<Moovit.Departure>, now: Long): Pair<List<Dep
     val out = next.map { d ->
         val m = ((d.timeUtc - now) / 60).toInt()
         val relative = m in 0..60 && !d.rtDropped
-        val text = if (relative) (if (m <= 0) T("now", "עכשיו") else "$m")
+        // "~": Kav's estimate from where the bus is, not Moovit's live time.
+        val text = (if (d.estimated) "~" else "") + if (relative) (if (m <= 0) T("now", "עכשיו") else "$m")
                    else { allMinutes = false; hm.format(Date(d.timeUtc * 1000)) }
         DepLabel(text, d)
     }
@@ -410,8 +411,8 @@ internal fun RouteChoices(ride: Moovit.Leg, r: Moovit.Resolved) {
     }
 }
 
-fun depColour(d: Moovit.Departure): Color = when (d.state) {
-    Moovit.TimeState.REAL_TIME, Moovit.TimeState.REAL_TIME_HIGH -> K.live
+fun depColour(d: Moovit.Departure): Color = if (d.lost) K.dim else when (d.state) {
+    Moovit.TimeState.REAL_TIME, Moovit.TimeState.REAL_TIME_HIGH, Moovit.TimeState.ESTIMATED -> K.live
     Moovit.TimeState.REAL_TIME_MEDIUM -> K.problem
     Moovit.TimeState.REAL_TIME_LOW, Moovit.TimeState.OUT_OF_SHAPE -> K.critical
     Moovit.TimeState.REAL_TIME_DROPPED, Moovit.TimeState.CANCELED -> K.dim
@@ -422,10 +423,11 @@ enum class DepMark { LIVE, LIVE_STILL, LIVE_OFF, WARNING, CLOCK, DELAY, NONE }
 
 fun depMark(d: Moovit.Departure): DepMark = when {
     d.state == Moovit.TimeState.CANCELED || d.state == Moovit.TimeState.FREQUENCY -> DepMark.NONE
+    d.lost -> DepMark.LIVE_OFF
     d.delayed -> DepMark.DELAY
     else -> when (d.state) {
         Moovit.TimeState.REAL_TIME, Moovit.TimeState.REAL_TIME_HIGH,
-        Moovit.TimeState.REAL_TIME_MEDIUM -> DepMark.LIVE
+        Moovit.TimeState.REAL_TIME_MEDIUM, Moovit.TimeState.ESTIMATED -> DepMark.LIVE
         Moovit.TimeState.REAL_TIME_LOW -> DepMark.LIVE_STILL
         Moovit.TimeState.REAL_TIME_DROPPED -> DepMark.LIVE_OFF
         Moovit.TimeState.OUT_OF_SHAPE -> DepMark.WARNING
@@ -797,5 +799,7 @@ fun depStateLabel(d: Moovit.Departure): String = when {
     d.delayed -> T("Delayed", "מתעכב")
     d.state == Moovit.TimeState.REAL_TIME_LOW -> T("Live (weak)", "בזמן אמת (חלש)")
     d.live -> T("Live", "בזמן אמת")
+    d.lost -> T("Lost signal", "האות אבד")
+    d.estimated -> T("Live position", "מיקום בזמן אמת")
     else -> T("Scheduled", "מתוזמן")
 }

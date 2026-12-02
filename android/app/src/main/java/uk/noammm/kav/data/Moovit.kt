@@ -166,13 +166,20 @@ object Moovit {
         val toNextPct: Int = -1,
         /** Timetabled seconds from the trip's first stop to this one. */
         val fromStartSec: Int = -1,
+        /**
+         * Set (utc s) when a real bus dropped off Moovit's live board before reaching the stop: Kav keeps
+         * its last record for a while (it most likely still comes; it just stopped reporting).
+         */
+        val lostAt: Long = 0,
     ) {
         val key get() = ArrivalKey(stopId, tripId)
         /** The same record with the bus put at another point (an estimate of where it is now). */
-        fun movedTo(lat: Double, lon: Double) = Arrival(
+        fun movedTo(lat: Double, lon: Double) = copyWith(lat = lat, lon = lon)
+        fun markedLost(at: Long) = copyWith(lostAt = at)
+        private fun copyWith(lat: Double = this.lat, lon: Double = this.lon, lostAt: Long = this.lostAt) = Arrival(
             stopId, lineId, tripId, staticUtc, rtUtc, statisticalUtc, status, certainty, traffic, frequency,
             rtDropped, tracked, lat, lon, vehicleId, sampleUtc, vehicleStatus, nextStopIndex, stopIndex,
-            patternStops, tripShapeId, patternId, platform, locSource, toNextPct, fromStartSec,
+            patternStops, tripShapeId, patternId, platform, locSource, toNextPct, fromStartSec, lostAt,
         )
         /**
          * Moovit puts every timetabled trip that hasn't started on the map at its first stop, with a
@@ -184,8 +191,9 @@ object Moovit {
         /** When the trip is timetabled to leave its first stop (utc seconds), if Moovit says. */
         val tripStartUtc get() = if (fromStartSec >= 0 && staticUtc > 0) staticUtc - fromStartSec else 0L
         fun departure(alert: Int = 0) = Departure(
-            tripId, staticUtc, rtUtc, statisticalUtc, status, certainty, traffic,
-            frequency, rtDropped, vehicleStatus, alert, platform,
+            // A lost bus's old live time is stale; its time comes from Kav's estimate instead.
+            tripId, staticUtc, if (lostAt > 0) 0 else rtUtc, statisticalUtc, status, certainty, traffic,
+            frequency, rtDropped, vehicleStatus, alert, platform, lost = lostAt > 0,
         )
         val hasLocation get() = tracked && lat != 0.0 && lon != 0.0
         val stopsAway get() =
@@ -587,7 +595,7 @@ object Moovit {
 
     enum class LegKind { WALK, WAIT, RIDE, TAXI, BIKE, OTHER }
 
-    enum class TimeState { STATIC, STATISTICAL, REAL_TIME, REAL_TIME_HIGH, REAL_TIME_MEDIUM, REAL_TIME_LOW, REAL_TIME_DROPPED, CANCELED, OUT_OF_SHAPE, FREQUENCY }
+    enum class TimeState { STATIC, STATISTICAL, REAL_TIME, REAL_TIME_HIGH, REAL_TIME_MEDIUM, REAL_TIME_LOW, REAL_TIME_DROPPED, CANCELED, OUT_OF_SHAPE, FREQUENCY, ESTIMATED }
 
     data class Departure(
         val tripId: Long,
@@ -602,8 +610,14 @@ object Moovit {
         val vehicleStatus: Int = 0,
         val alert: Int = 0,
         val platform: String = "",
+        /** Kav's own estimate from where a real bus is, when Moovit sends no live time (see Resolved.departures). */
+        val estUtc: Long = 0,
+        /** A bus that was live and stopped reporting: shown greyed, from where it was last seen. */
+        val lost: Boolean = false,
     ) {
-        val timeUtc get() = if (rtUtc > 0) rtUtc else if (statisticalUtc > 0) statisticalUtc else staticUtc
+        val timeUtc get() = if (rtUtc > 0) rtUtc else if (estUtc > 0) estUtc else if (statisticalUtc > 0) statisticalUtc else staticUtc
+        /** The time is Kav's estimate from the bus's position, not Moovit's prediction. */
+        val estimated get() = rtUtc <= 0 && estUtc > 0
 
         val state: TimeState get() = when {
             status == 3 -> TimeState.CANCELED
@@ -615,6 +629,7 @@ object Moovit {
                 3 -> TimeState.REAL_TIME_LOW
                 else -> TimeState.REAL_TIME
             }
+            estUtc > 0 -> TimeState.ESTIMATED
             rtDropped -> TimeState.REAL_TIME_DROPPED
             statisticalUtc > 0 -> TimeState.STATISTICAL
             else -> TimeState.STATIC
@@ -1052,9 +1067,25 @@ object Moovit {
             // A ride that already left (searching "Earlier"): the stop's live board is about today's
             // buses, not that one, so show the timetable times instead.
             if (gone(ride)) return planned.sortedBy { it.timeUtc }
-            val current = liveFor(ride).map { it.departure(alert) }
+            val now = System.currentTimeMillis() / 1000
+            val current = liveFor(ride).map { a -> a.departure(alert).let { d -> estimate(a, now)?.let { d.copy(estUtc = it) } ?: d } }
             if (current.isNotEmpty()) return current
             return planned.sortedBy { it.timeUtc }
+        }
+
+        /**
+         * A real bus reporting where it is, but no live time from Moovit (the card said "Live · 3 stops
+         * away" next to the timetable's "1 min"): when it gets to the stop, from the distance it still has
+         * to drive along its route at a typical pace, counted from when it last reported.
+         */
+        fun estimate(a: Arrival, now: Long): Long? {
+            if (!a.realBus || (a.lostAt == 0L && a.rtUtc > 0 && !a.rtDropped) || a.sampleUtc <= 0) return null
+            val shape = shapes[a.tripShapeId]?.takeIf { it.size >= 2 } ?: return null
+            val stop = stops[a.stopId]?.point ?: return null
+            if (uk.noammm.kav.ui.distanceToPath(a.lat, a.lon, shape) > 80) return null
+            val left = uk.noammm.kav.ui.alongPath(stop.first, stop.second, shape) - uk.noammm.kav.ui.alongPath(a.lat, a.lon, shape)
+            if (left < -50) return null                      // already past the stop
+            return maxOf(now, a.sampleUtc + (left.coerceAtLeast(0.0) / BUS_PACE_MS).toLong())
         }
 
         fun line(id: Int): LineInfo? = lines[id]
@@ -1171,6 +1202,30 @@ object Moovit {
         return (pattern[2] as? List<*>)?.filterIsInstance<Int>().orEmpty()
     }
 
+    private const val LOST_KEEP_S = 600L
+
+    /**
+     * [fresh] plus the real buses that were on [old]'s boards but have dropped off this poll before
+     * reaching the stop, marked lost: kept for up to 10 minutes, and until 2 minutes past when they
+     * should have got there. A bus that reports again simply comes back as itself.
+     */
+    fun carryLost(old: Resolved, fresh: Resolved, now: Long = System.currentTimeMillis() / 1000): Resolved {
+        val trips = fresh.live.values.mapTo(HashSet()) { it.tripId }
+        val live = LinkedHashMap(fresh.live)
+        for ((k, a) in old.live) {
+            if (k in live || a.tripId in trips) continue
+            if (a.lostAt == 0L && !a.realBus) continue
+            val lostAt = if (a.lostAt > 0) a.lostAt else now
+            if (now - lostAt > LOST_KEEP_S) continue
+            val ghost = a.markedLost(lostAt)
+            val due = fresh.estimate(ghost, now) ?: old.estimate(ghost, now) ?: continue
+            if (due < now - 120) continue
+            live[k] = ghost
+        }
+        if (live.size == fresh.live.size) return fresh
+        return Resolved(fresh.lines, fresh.stops, fresh.routeTypes, live, fresh.shapes, fresh.pollSecs, fresh.patterns)
+    }
+
     fun refreshLive(s: MoovitSession, list: List<Itinerary>, prev: Resolved): Resolved {
         val legs = list.flatMap { i -> i.legs.filter { it.kind == LegKind.WAIT || it.kind == LegKind.RIDE } }.flatMap { it.options }
         // Boarding stops, plus where each ride gets off: Moovit's live prediction for your exact bus there
@@ -1182,6 +1237,10 @@ object Moovit {
     }
 
     val ALL_ROUTE_TYPES = listOf(0, 1, 2, 3, 4, 5, 6, 7)
+
+    // A bus's typical pace along its route, stops and lights included: the median Moovit's own live
+    // predictions implied over 1,875 logged samples (Nov 2026), 4.8 m/s (~17 km/h).
+    private const val BUS_PACE_MS = 4.8
 
     private fun tripPlanRequest(
         from: Pair<Double, Double>,

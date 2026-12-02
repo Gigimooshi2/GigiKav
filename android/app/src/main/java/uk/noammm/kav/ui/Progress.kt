@@ -378,8 +378,8 @@ internal fun liveArrival(steps: List<Step>, index: Int, journey: ActiveJourney, 
     val (ride, wait) = boardingChoice(w.ride, w.wait, journey.chosen[w.legIndex] ?: 0)
     // The bus you'll catch (the same one the cards and the floating window show), not just the planned trip.
     val dep = catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now))
-    if (!dep.live && dep.tripId == ride.tripId) return planned to false
-    return planned + (dep.timeUtc - ride.dep).coerceAtLeast(-120) to dep.live
+    if (!dep.live && !dep.estimated && dep.tripId == ride.tripId) return planned to false
+    return planned + (dep.timeUtc - ride.dep).coerceAtLeast(-120) to (dep.live || dep.estimated)
 }
 
 

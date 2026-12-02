@@ -69,7 +69,7 @@ fun PipOverlay(model: KavModel) {
             NavigateMap(
                 journey.trip, journey.resolved, steps[index], journey.chosen, model.here, model.fix, model.heading, now,
                 following = true, modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 46.dp), compact = true,
+                contentPadding = PaddingValues(bottom = 64.dp), compact = true,
             )
             val (arrive, liveArrive) = liveArrival(steps, index, journey, model.fix, now)
             Row(
@@ -79,7 +79,7 @@ fun PipOverlay(model: KavModel) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(title, fontSize = 13.sp, lineHeight = 16.sp, color = K.text, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (cells.isNotEmpty()) Text(
                         cells.joinToString("  ·  ") { it.value }, fontSize = 12.sp, lineHeight = 15.sp, color = K.dim,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,

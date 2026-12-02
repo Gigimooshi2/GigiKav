@@ -327,6 +327,7 @@ private fun depNote(deps: List<Moovit.Departure>): String? {
         Moovit.TimeState.REAL_TIME_DROPPED -> T("Real-Time unavailable", "אין מידע בזמן אמת")
         Moovit.TimeState.STATISTICAL -> T("Based on previous arrivals", "מבוסס על הגעות קודמות")
         Moovit.TimeState.STATIC -> T("Scheduled time", "לפי לוח זמנים")
+        Moovit.TimeState.ESTIMATED -> T("Estimated from the bus's position", "הערכה לפי מיקום האוטובוס")
     }
     val alert = when {
         d.alert == 4 -> T("Service alert on this line", "התרעת שירות בקו זה")
