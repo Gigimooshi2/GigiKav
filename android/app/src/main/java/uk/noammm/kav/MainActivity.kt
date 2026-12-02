@@ -107,6 +107,9 @@ object Loaded {
 object Pip {
     var active by mutableStateOf(false)
     var wanted by mutableStateOf(false)
+    /** Walking: the floating window stands upright for the map (Google Maps' walking window does too). */
+    var portrait by mutableStateOf(false)
+    fun ratio() = if (portrait) Rational(2, 3) else Rational(2, 1)
 }
 
 object PendingLink {
@@ -211,7 +214,7 @@ class MainActivity : ComponentActivity() {
 
     fun updatePipParams() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(2, 1))
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Pip.ratio())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(Pip.wanted).setSeamlessResizeEnabled(false)
         runCatching { setPictureInPictureParams(builder.build()) }
     }
@@ -219,7 +222,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (Pip.wanted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(2, 1)).build()) }
+            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Pip.ratio()).build()) }
         }
     }
 
@@ -523,11 +526,12 @@ private fun Shell(model: KavModel) {
                 Moovit.refreshLive(session, listOf(current.trip), current.resolved)
             }
             model.activeJourney?.takeIf { it.trip == journey.trip }?.let {
-                model.activeJourney = it.copy(resolved = Moovit.Resolved(
+                // A live bus that vanished from the board is kept, greyed, from where it was last seen.
+                model.activeJourney = it.copy(resolved = Moovit.carryLost(it.resolved, Moovit.Resolved(
                     refreshed.lines + it.resolved.lines, refreshed.stops + it.resolved.stops,
                     refreshed.routeTypes + it.resolved.routeTypes, refreshed.live,
                     refreshed.shapes + it.resolved.shapes, refreshed.pollSecs, refreshed.patterns,
-                ))
+                )))
             }
             model.activeJourney?.let { logLive(it, System.currentTimeMillis() / 1000) }
         }
@@ -660,6 +664,14 @@ private fun Shell(model: KavModel) {
     val atArrival = lastStep == null || model.journeyStep >= lastStep
     LaunchedEffect(model.navigating, atArrival) {
         Pip.wanted = model.navigating && !atArrival
+        (ctx as? MainActivity)?.updatePipParams()
+    }
+    // Upright while walking (the map), wide otherwise (the text): follows the step, in or out of the window.
+    val walkingNow = model.activeJourney?.let { j ->
+        buildSteps(j.trip, j.fromLabel, j.toLabel).getOrNull(model.journeyStep) is uk.noammm.kav.ui.Step.Walk
+    } == true && uk.noammm.kav.Beta.shipped(uk.noammm.kav.ui.FLAG_PIP_MAP)
+    LaunchedEffect(walkingNow) {
+        Pip.portrait = walkingNow
         (ctx as? MainActivity)?.updatePipParams()
     }
     LaunchedEffect(model.navigating, lifecycle) {

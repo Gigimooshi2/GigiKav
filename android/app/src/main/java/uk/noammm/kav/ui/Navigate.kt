@@ -1072,7 +1072,7 @@ internal fun NavigateMap(
                 }
             }
             for (v in vehicles) {
-                val ghost = statusFlag && v.placeholder
+                val ghost = statusFlag && (v.placeholder || v.lostAt > 0)
                 val tint = if (ghost) K.dim else if (v.vehicleStatus == 2) K.problem else K.live
                 val a = vehicleAlpha.value * if (ghost) .55f else 1f
                 add(MapDot(v.lat, v.lon, K.bg.copy(alpha = a), 12f))
@@ -1085,9 +1085,9 @@ internal fun NavigateMap(
             }.orEmpty() else emptyList()
         ) + vehicles.map { v ->
             MapMarker(v.lat, v.lon, modeIconName(vehicleModes[v.tripId] ?: Mode.BUS),
-                alpha = vehicleAlpha.value * if (statusFlag && v.placeholder) .55f else 1f)
+                alpha = vehicleAlpha.value * if (statusFlag && (v.placeholder || v.lostAt > 0)) .55f else 1f)
         },
-        halos = vehicles.filterNot { statusFlag && it.placeholder }.map { v ->
+        halos = vehicles.filterNot { statusFlag && (it.placeholder || it.lostAt > 0) }.map { v ->
             val tint = if (v.vehicleStatus == 2) K.problem else K.live
             MapDot(v.lat, v.lon, tint.copy(alpha = 0.20f * vehicleAlpha.value), 20f)
         },

@@ -9,7 +9,7 @@ import java.util.Locale
 /** The states below, shipped; the beta can still switch them off remotely. */
 const val FLAG_BUS_STATUS = "bus_status"
 
-enum class BusState { LIVE, LIVE_AT_START, SCHEDULED, NOT_SEEN, CANCELLED }
+enum class BusState { LIVE, LIVE_AT_START, LOST, SCHEDULED, NOT_SEEN, CANCELLED }
 
 /** [label] for the step card; [short] for the floating window and notification, where space is tight. */
 class BusStatus(val state: BusState, val label: String, val short: String, val tint: Color)
@@ -26,12 +26,20 @@ private val hm get() = SimpleDateFormat("HH:mm", Locale.US)
  *  - SCHEDULED      only the timetable so far, and the trip isn't cancelled.
  *  - NOT_SEEN       the trip should already have left its first stop and no real bus has shown up.
  *  - CANCELLED      Moovit says this trip won't run here.
+ *  - LOST           a real bus that stopped reporting before your stop: its last sighting, greyed.
  */
 fun busStatus(a: Moovit.Arrival?, now: Long): BusStatus? {
     if (a == null) return null
     val start = a.tripStartUtc
     fun due() = if (start > 0) hm.format(Date(start * 1000)) else null
     if (a.status == 3) return BusStatus(BusState.CANCELLED, T("Cancelled", "בוטל"), T("Cancelled", "בוטל"), K.critical)
+    // Was live, then dropped off Moovit's board before your stop: most likely still coming.
+    if (a.lostAt > 0) {
+        val seen = hm.format(Date((if (a.sampleUtc > 0) a.sampleUtc else a.lostAt) * 1000))
+        val away = a.stopsAway
+        val tail = if (away > 0) T(" · $away stops away", " · במרחק $away תחנות") else ""
+        return BusStatus(BusState.LOST, T("Last seen $seen", "נראה לאחרונה ב-$seen") + tail, T("Last seen $seen", "נראה ב-$seen"), K.dim)
+    }
     if (a.realBus) {
         val atStart = a.vehicleStatus == 3 || (a.nextStopIndex in 0..1 && a.toNextPct in 0..5)
         if (atStart) {
