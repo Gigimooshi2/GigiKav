@@ -20,7 +20,8 @@ function today() { return new Date().toISOString().slice(0, 10); }
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname === "/health") return json(200, { ok: true, configured: !!env.PLACES_KEY });
+    if (url.pathname === "/health") return json(200, { ok: true, configured: !!env.PLACES_KEY, feedback: !!env.FEEDBACK_KEY });
+    if (url.pathname.startsWith("/v1/feedback")) return feedback(req, env, url);
     if (req.headers.get("x-kav-app") !== APP_HEADER) return json(403, { error: "not a Kav client" });
     const install = (req.headers.get("x-kav-install") || "").slice(0, 64);
     if (!/^[A-Za-z0-9-]{8,64}$/.test(install)) return json(400, { error: "missing install id" });
@@ -110,4 +111,63 @@ export class Usage {
     }
     await this.env.STATS.put("stats", JSON.stringify({ updated: new Date().toISOString(), days }));
   }
+}
+
+// Kav Beta's Claude button. The phone sends a report (what you want, the last 15 s of Kav's screen,
+// where you tapped, the log); a GitHub workflow polls for it, has Claude change the beta, and reports
+// back; the phone asks for the outcome. Kept in KV for 3 days at most. One key (the beta's private log
+// topic) for the phone and the workflow; FEEDBACK_KEY is a Worker secret.
+const FB_TTL = 3 * 86400;
+const FB_KEEP = 30;
+
+async function fbQueue(env) { return JSON.parse((await env.STATS.get("fb:queue")) || "[]"); }
+async function fbSave(env, q) { await env.STATS.put("fb:queue", JSON.stringify(q.slice(-FB_KEEP))); }
+
+async function feedback(req, env, url) {
+  if (!env.FEEDBACK_KEY || req.headers.get("x-kav-feedback") !== env.FEEDBACK_KEY) return json(403, { error: "no" });
+  const path = url.pathname.slice("/v1/feedback".length);
+  if (path === "" && req.method === "POST") {
+    const body = await req.text();
+    if (body.length > 8_000_000) return json(413, { error: "too big" });
+    let text = "";
+    try { text = String(JSON.parse(body).text || "").slice(0, 300); } catch { return json(400, { error: "bad json" }); }
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await env.STATS.put("fb:" + id, body, { expirationTtl: FB_TTL });
+    const q = await fbQueue(env);
+    q.push({ id, status: "queued", at: new Date().toISOString(), text });
+    await fbSave(env, q);
+    return json(200, { id });
+  }
+  if (path === "/status" && req.method === "GET") {
+    return json(200, { items: (await fbQueue(env)).map(({ id, status, at, summary }) => ({ id, status, at, summary })) });
+  }
+  if (path === "/next" && req.method === "GET") {
+    const q = await fbQueue(env);
+    // A report left "working" for over 90 min (a run that died) is offered again.
+    const stale = Date.now() - 90 * 60e3;
+    const item = q.find((i) => i.status === "queued" || (i.status === "working" && Date.parse(i.started || 0) < stale));
+    if (!item) return json(200, {});
+    item.status = "working"; item.started = new Date().toISOString();
+    await fbSave(env, q);
+    return json(200, { id: item.id });
+  }
+  const m = path.match(/^\/item\/([a-z0-9]+)(\/done)?$/);
+  if (m && !m[2] && req.method === "GET") {
+    const body = await env.STATS.get("fb:" + m[1]);
+    return body ? new Response(body, { headers: { "content-type": "application/json" } }) : json(404, { error: "gone" });
+  }
+  if (m && m[2] && req.method === "POST") {
+    const r = await req.json().catch(() => ({}));
+    const q = await fbQueue(env);
+    const item = q.find((i) => i.id === m[1]);
+    if (item) {
+      item.status = r.ok ? "done" : "failed";
+      item.summary = String(r.summary || "").slice(0, 600);
+      item.finished = new Date().toISOString();
+      await fbSave(env, q);
+    }
+    await env.STATS.delete("fb:" + m[1]);
+    return json(200, { ok: true });
+  }
+  return json(404, { error: "not found" });
 }

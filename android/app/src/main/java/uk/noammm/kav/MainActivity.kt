@@ -412,7 +412,17 @@ private fun Root() {
             UpdatePrompt(model)
             if (model.update == null || model.updateDismissed) MapPrompt()
         }
+        // Kav Beta: the Claude button (not in the floating window).
+        if (!Pip.active) ClaudeOverlay(model)
     }
+    // Kav Beta: keep Kav's last 15 seconds on screen for the Claude button, and say when Claude is done.
+    val activity = ctx as? android.app.Activity
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(activity, ClaudeFeedback.on) {
+        if (activity == null || !ClaudeFeedback.on) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { ClaudeFeedback.record(activity) }
+    }
+    LaunchedEffect(ClaudeFeedback.on) { if (ClaudeFeedback.on) ClaudeFeedback.watch(ctx) }
 }
 
 @Composable
