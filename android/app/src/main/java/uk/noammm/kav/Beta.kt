@@ -363,6 +363,15 @@ object Beta {
     }
 
     /** Settings: upload the full local log for the last [hours] hours (e.g. after a trip you want checked). */
+    /** Log lines since [sinceMs] from today's file (for a report to Claude). */
+    fun recent(sinceMs: Long): List<String> {
+        syncFile()
+        val f = synchronized(fileLock) { dayFile } ?: return emptyList()
+        return runCatching {
+            f.readLines().filter { l -> (runCatching { JSONObject(l).optLong("t") }.getOrDefault(0L)) >= sinceMs }
+        }.getOrDefault(emptyList())
+    }
+
     fun uploadLast(hours: Int, done: (Boolean) -> Unit = {}) {
         val c = appCtx ?: return
         scope.launch {

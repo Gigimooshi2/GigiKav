@@ -1,0 +1,88 @@
+name: Claude feedback
+# Kav Beta's Claude button: the phone leaves a report on the relay; every 5 minutes this checks for
+# one, has Claude change the app on beta/dev, pushes, starts a beta build, and reports back so the
+# phone can say it's done. Needs secrets KAV_FEEDBACK_KEY (the beta's private log topic) and
+# CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: claude-feedback
+  cancel-in-progress: false
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      RELAY: https://kav-places.gigimooshi2.workers.dev/v1/feedback
+      KEY: ${{ secrets.KAV_FEEDBACK_KEY }}
+    steps:
+      - name: Anything from the phone?
+        id: next
+        run: |
+          if [ -z "$KEY" ]; then echo "KAV_FEEDBACK_KEY isn't set"; exit 0; fi
+          id=$(curl -fsS -H "x-kav-feedback: $KEY" "$RELAY/next" | jq -r '.id // empty' || true)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          [ -n "$id" ] && echo "Report $id" || echo "Nothing waiting"
+      - if: steps.next.outputs.id != ''
+        uses: actions/checkout@v4
+        with:
+          ref: beta/dev
+          fetch-depth: 50
+      - if: steps.next.outputs.id != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: steps.next.outputs.id != ''
+        uses: gradle/actions/setup-gradle@v4
+      - name: Unpack the report (outside the repo, never printed)
+        if: steps.next.outputs.id != ''
+        run: |
+          FB="$RUNNER_TEMP/report"; mkdir -p "$FB"; echo "FB=$FB" >> "$GITHUB_ENV"
+          curl -fsS -H "x-kav-feedback: $KEY" "$RELAY/item/${{ steps.next.outputs.id }}" -o "$RUNNER_TEMP/report.json"
+          pip install --quiet pillow || true
+          python3 -I tools/feedback_unpack.py "$RUNNER_TEMP/report.json" "$FB"
+          chmod +x android/gradlew
+      - name: Claude
+        if: steps.next.outputs.id != ''
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          git config user.name "Claude (Kav feedback)"
+          git config user.email "noreply@anthropic.com"
+          npm install -g @anthropic-ai/claude-code > /dev/null 2>&1
+          BEFORE=$(git rev-parse HEAD); echo "BEFORE=$BEFORE" >> "$GITHUB_ENV"
+          # Claude's own output stays off the public log; only summary.txt is shown.
+          claude -p "$(cat .github/claude-feedback.md)
+
+          Report folder: $FB" \
+            --allowedTools "Bash,Read,Edit,Write,Glob,Grep" --permission-mode acceptEdits --max-turns 120 \
+            > "$RUNNER_TEMP/claude.out" 2>&1 || echo "Claude exited with $?"
+          echo "--- summary ---"; cat "$FB/summary.txt" 2>/dev/null || echo "(none)"
+      - name: Push, build the beta, report back
+        if: always() && steps.next.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Anything Claude left uncommitted goes in under its summary.
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A && git commit -q -m "Claude (Kav feedback): $(head -c 120 "$FB/summary.txt" 2>/dev/null || echo 'change from the Claude button')"
+          fi
+          ok=false; pushed=false
+          if [ "$(git rev-parse HEAD)" != "$BEFORE" ]; then
+            git push origin HEAD:beta/dev && pushed=true
+            if $pushed; then gh workflow run build.yml --ref beta/dev && ok=true; fi
+          elif [ -s "$FB/summary.txt" ]; then
+            ok=true
+          fi
+          summary=$(cat "$FB/summary.txt" 2>/dev/null || echo "Claude stopped without finishing.")
+          $pushed || [ -z "$(git log "$BEFORE"..HEAD --oneline 2>/dev/null)" ] || summary="$summary (couldn't push)"
+          jq -n --argjson ok "$ok" --arg summary "$summary" '{ok: $ok, summary: $summary}' \
+            | curl -fsS -X POST -H "x-kav-feedback: $KEY" -H 'content-type: application/json' --data @- \
+              "$RELAY/item/${{ steps.next.outputs.id }}/done"
