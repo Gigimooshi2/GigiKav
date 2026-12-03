@@ -65,9 +65,11 @@ fun PipOverlay(model: KavModel) {
         val cells = pipCells(steps, index, journey, model.fix, now, stopNames)
         val showDetail = cells.isEmpty() || steps[index] !is Step.Walk
         // Walking: the map, following you, like Google Maps' walking window; the step along the bottom.
-        if (steps[index] is Step.Walk && uk.noammm.kav.Beta.shipped(FLAG_PIP_MAP)) {
+        if (pipWalking(steps, index)) {
+            // Before setting off ("Leave at …") the map already shows the walk ahead.
+            val mapStep = if (steps[index] is Step.Start) steps[index + 1] else steps[index]
             NavigateMap(
-                journey.trip, journey.resolved, steps[index], journey.chosen, model.here, model.fix, model.heading, now,
+                journey.trip, journey.resolved, mapStep, journey.chosen, model.here, model.fix, model.heading, now,
                 following = true, modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 64.dp), compact = true,
             )
@@ -80,9 +82,16 @@ fun PipOverlay(model: KavModel) {
                 Column(Modifier.weight(1f)) {
                     Text(title, fontSize = 13.sp, lineHeight = 16.sp, color = K.text, fontWeight = FontWeight.SemiBold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Each cell with its label and its own colour (a live bus's time in green, as in the wide window).
                     if (cells.isNotEmpty()) Text(
-                        cells.joinToString("  ·  ") { it.value }, fontSize = 12.sp, lineHeight = 15.sp, color = K.dim,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        buildAnnotatedString {
+                            cells.forEachIndexed { i, c ->
+                                if (i > 0) append("  ·  ")
+                                append(c.label.substringBefore(" · ") + " ")
+                                withStyle(SpanStyle(color = c.tint ?: K.text, fontWeight = FontWeight.SemiBold)) { append(c.value) }
+                            }
+                        },
+                        fontSize = 12.sp, lineHeight = 15.sp, color = K.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.width(K.gap2))
@@ -157,6 +166,13 @@ fun PipOverlay(model: KavModel) {
 
 /** The map in the floating window while walking; on for everyone, can be switched off in the beta. */
 const val FLAG_PIP_MAP = "pip_map"
+
+/** The floating window shows the walking map: on a walk, or before setting off on one. */
+internal fun pipWalking(steps: List<Step>, index: Int): Boolean {
+    if (!uk.noammm.kav.Beta.shipped(FLAG_PIP_MAP)) return false
+    val step = steps.getOrNull(index) ?: return false
+    return step is Step.Walk || (step is Step.Start && steps.getOrNull(index + 1) is Step.Walk)
+}
 
 private class PipCell(val label: String, val value: String, val tint: androidx.compose.ui.graphics.Color? = null)
 

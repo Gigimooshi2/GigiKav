@@ -668,8 +668,8 @@ private fun Shell(model: KavModel) {
     }
     // Upright while walking (the map), wide otherwise (the text): follows the step, in or out of the window.
     val walkingNow = model.activeJourney?.let { j ->
-        buildSteps(j.trip, j.fromLabel, j.toLabel).getOrNull(model.journeyStep) is uk.noammm.kav.ui.Step.Walk
-    } == true && uk.noammm.kav.Beta.shipped(uk.noammm.kav.ui.FLAG_PIP_MAP)
+        uk.noammm.kav.ui.pipWalking(buildSteps(j.trip, j.fromLabel, j.toLabel), model.journeyStep)
+    } == true
     LaunchedEffect(walkingNow) {
         Pip.portrait = walkingNow
         (ctx as? MainActivity)?.updatePipParams()
