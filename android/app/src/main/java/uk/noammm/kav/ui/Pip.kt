@@ -230,7 +230,7 @@ private fun pipCells(
         val w = steps[next] as Step.Wait
         val (ride, wait) = boardingChoice(w.ride, w.wait, journey.chosen[w.legIndex] ?: 0)
         // The bus you'll catch once you're at the stop, counted down like the departure boards.
-        val dep = catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now))
+        val dep = catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now, journey))
         val m = ((dep.timeUtc - now) / 60).toInt()
         out.add(
             if (dep.status == 3) PipCell(line(ride), T("cancelled", "מבוטל"))
