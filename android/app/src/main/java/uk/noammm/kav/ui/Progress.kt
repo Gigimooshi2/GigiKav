@@ -308,7 +308,15 @@ internal fun myBus(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?):
     val live = r?.live ?: return null
     val planned = live[Moovit.ArrivalKey(ride.toStop, ride.tripId)]
     fix?.takeIf { it.isFresh(now) }?.let { Trail.add(it) }
-    val f = fix?.takeIf { it.isFresh(now) && it.aboard(ride.shape) } ?: return planned
+    val lines = ride.lineChoices.toSet() + ride.lineId
+    // Real buses of the ride's lines heading to your stop (never Moovit's timetable placeholders).
+    val candidates = live.values.filter { a ->
+        a.stopId == ride.toStop && a.lineId in lines && a.realBus && a.vehicleStatus != 2
+    }
+    // Can't place you on the route this second: stay with the bus already found to be yours, so the
+    // times don't flip back to the planned trip's whenever the GPS wobbles.
+    val f = fix?.takeIf { it.isFresh(now) && it.aboard(ride.shape) }
+        ?: return MyBus.picked[ride.tripId]?.let { kept -> candidates.firstOrNull { it.tripId == kept } } ?: planned
     fun dist(a: Moovit.Arrival): Double {
         // Where you were when the bus sent this position: on that bus, you were right there.
         Trail.at(a.sampleUtc)?.let { then -> return metres(a.lat, a.lon, then.lat, then.lon) }
@@ -316,17 +324,15 @@ internal fun myBus(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?):
         val slack = if (a.sampleUtc > 0) (now - a.sampleUtc).coerceIn(0L, 180L) * 12.0 else 0.0
         return (metres(a.lat, a.lon, f.lat, f.lon) - slack).coerceAtLeast(0.0)
     }
-    if (planned != null && (!planned.hasLocation || dist(planned) < 500)) { MyBus.picked.remove(ride.tripId); return planned }
-    val lines = ride.lineChoices.toSet() + ride.lineId
-    val candidates = live.values.filter { a ->
-        a.stopId == ride.toStop && a.lineId in lines && a.hasLocation && a.vehicleStatus != 2
-    }
+    if (planned != null && planned.realBus && dist(planned) < 500) { MyBus.picked.remove(ride.tripId); return planned }
     MyBus.picked[ride.tripId]?.let { kept ->
         candidates.firstOrNull { it.tripId == kept && dist(it) < 500 }?.let { return it }
     }
+    // The planned trip not reporting (only on the timetable so far) doesn't make it your bus: a real
+    // bus of the line right where you are does. (Planning from a bus gave the next one, an hour later.)
     val near = candidates.minByOrNull { dist(it) }?.takeIf { dist(it) < 200 }
     if (near != null) { MyBus.picked[ride.tripId] = near.tripId; return near }
-    return planned?.takeIf { !it.hasLocation || dist(it) < 600 }
+    return planned?.takeIf { !it.realBus || dist(it) < 600 }
 }
 
 /** Where you've been over the last 4 minutes, to check a bus's late position report against. */
@@ -354,7 +360,7 @@ internal fun rideEta(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?
     if (len <= 0 || ride.arr <= ride.dep) return null
     fun from(lat: Double, lon: Double) =
         now + ((1.0 - (alongPath(lat, lon, ride.shape) / len).coerceIn(0.0, 1.0)) * (ride.arr - ride.dep)).toLong()
-    atStop?.takeIf { it.hasLocation && it.vehicleStatus != 2 && distanceToPath(it.lat, it.lon, ride.shape) < 80 }
+    atStop?.takeIf { it.realBus && it.vehicleStatus != 2 && distanceToPath(it.lat, it.lon, ride.shape) < 80 }
         ?.let { return from(it.lat, it.lon) }
     val f = fix?.takeIf { it.isFresh(now) && it.aboard(ride.shape) } ?: return null
     return from(f.lat, f.lon)
@@ -371,7 +377,12 @@ internal fun liveArrival(steps: List<Step>, index: Int, journey: ActiveJourney, 
     if (step is Step.Ride) {
         val ride = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0).first
         val eta = rideEta(ride, fix, now, r) ?: return planned to false
-        return planned + (eta - ride.arr).coerceAtLeast(-120) to true
+        // The last ride: you arrive when this bus gets there plus the walk, however early that is
+        // (you may be on an earlier bus than the planned one). With a change still ahead, getting
+        // there early doesn't make the next bus come sooner, so that is capped.
+        val lastRide = steps.drop(index + 1).none { it is Step.Ride }
+        val shift = eta - ride.arr
+        return planned + (if (lastRide) shift else shift.coerceAtLeast(-120)) to true
     }
     val next = (index until steps.size).firstOrNull { steps[it] is Step.Wait } ?: return planned to false
     val w = steps[next] as Step.Wait
@@ -428,4 +439,17 @@ internal fun stopsLeft(ride: Moovit.Leg, names: Map<Int, Moovit.StopInfo>, r: Mo
     if (eta != null && ride.arr > ride.dep && now >= ride.dep)
         return kotlin.math.ceil((eta - now).toDouble() / (ride.arr - ride.dep) * (n - 1)).toInt().coerceIn(0, n - 1)
     return n - 1
+}
+
+/**
+ * Minutes left on [ride] for the ride card and the floating window alike: (minutes, or -1 when
+ * unknown) and whether it's only the timetable's word (shown with "~").
+ */
+internal fun rideMinsLeft(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?): Pair<Int, Boolean> {
+    rideEta(ride, fix, now, r)?.let { return minsUp(it, now).toInt() to false }
+    return when {
+        now >= ride.arr -> -1            // the timetable says you're already there: don't claim "0 min"
+        now >= ride.dep -> minsUp(ride.arr, now).toInt()
+        else -> ride.minutes             // on the ride step before the planned bus is due: the ride's length
+    } to true
 }
