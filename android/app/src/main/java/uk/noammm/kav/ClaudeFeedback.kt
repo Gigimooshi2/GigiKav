@@ -88,9 +88,11 @@ object ClaudeFeedback {
         }
         if (!ok) { bmp.recycle(); return }
         val jpeg = withContext(Dispatchers.Default) {
-            ByteArrayOutputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 55, out); bmp.recycle(); out.toByteArray() }
+            ByteArrayOutputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 50, out); bmp.recycle(); out.toByteArray() }
         }
         synchronized(frames) {
+            // An unchanged screen is kept once (its latest moment): smaller reports on a weak connection.
+            if (frames.lastOrNull()?.jpeg?.contentEquals(jpeg) == true) frames.removeLast()
             frames.addLast(Frame(System.currentTimeMillis(), jpeg))
             val cut = System.currentTimeMillis() - KEEP_S * 1000L
             while (frames.isNotEmpty() && (frames.first().at < cut || frames.size > KEEP_S + 2)) frames.removeFirst()
@@ -109,11 +111,16 @@ object ClaudeFeedback {
             setRequestProperty("x-kav-feedback", Beta.topic(ctx))
         }
 
-    /** Sends the report; returns its id, or null. */
+    private fun outbox(ctx: Context) = java.io.File(ctx.filesDir, "claude-outbox").apply { mkdirs() }
+
+    /**
+     * Saves the report on the phone, then sends it. True when it went out now; false when it couldn't
+     * (weak signal on a bus is the usual reason): it stays saved and [watch] sends it once it can.
+     */
     suspend fun send(
         ctx: Context, text: String, tap: Offset?, screen: IntSize, frozen: List<Pair<Long, ByteArray>>, state: JSONObject,
-    ): String? = withContext(Dispatchers.IO) {
-        runCatching {
+    ): Boolean = withContext(Dispatchers.IO) {
+        val file = runCatching {
             val since = System.currentTimeMillis() - KEEP_S * 1000L
             // Your location stays out: no fixes, nothing with coordinates.
             val log = Beta.recent(since).filter { l ->
@@ -121,7 +128,7 @@ object ClaudeFeedback {
             }
             val body = JSONObject()
                 .put("text", text)
-                .put("tap", tap?.let { JSONObject().put("x", it.x / screen.width).put("y", it.y / screen.height) } ?: JSONObject.NULL)
+                .put("tap", tap?.let { JSONObject().put("x", (it.x / screen.width).toDouble()).put("y", (it.y / screen.height).toDouble()) } ?: JSONObject.NULL)
                 .put("screen", JSONObject().put("w", screen.width).put("h", screen.height))
                 .put("app", BuildConfig.VERSION_NAME)
                 .put("flags", JSONObject(Beta.flags.mapValues { it.value }))
@@ -130,19 +137,51 @@ object ClaudeFeedback {
                 .put("frames", JSONArray(frozen.map { (at, jpeg) ->
                     JSONObject().put("t", at).put("jpeg", Base64.encodeToString(jpeg, Base64.NO_WRAP))
                 }))
-            val c = open(ctx, "", "POST").apply { doOutput = true; setRequestProperty("content-type", "application/json") }
-            c.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (c.responseCode !in 200..299) return@runCatching null
-            val id = JSONObject(c.inputStream.use { String(it.readBytes()) }).optString("id").ifBlank { null }
-            if (id != null) store(ctx).edit().putStringSet("pending", (store(ctx).getStringSet("pending", emptySet()).orEmpty() + id)).apply()
-            Beta.log("claude_feedback", "id" to id, "frames" to frozen.size, "chars" to text.length)
-            id
-        }.getOrNull()
+            java.io.File(outbox(ctx), "${System.currentTimeMillis()}.json").also { it.writeText(body.toString()) }
+        }.getOrElse {
+            Beta.log("claude_feedback_fail", "at" to "build", "why" to (it.message ?: it.javaClass.simpleName))
+            return@withContext false
+        }
+        Beta.log("claude_feedback", "frames" to frozen.size, "chars" to text.length, "kb" to file.length() / 1024)
+        upload(ctx, file)
     }
 
-    /** While reports are open: asks the relay how they went, and tells you when Claude is done. */
+    /** One saved report to the relay. Gone from the phone once the relay has it (or refuses it for good). */
+    private fun upload(ctx: Context, file: java.io.File): Boolean = try {
+        val bytes = file.readBytes()
+        val c = open(ctx, "", "POST").apply {
+            connectTimeout = 15000; readTimeout = 120000
+            doOutput = true; setRequestProperty("content-type", "application/json")
+            setFixedLengthStreamingMode(bytes.size)
+        }
+        c.outputStream.use { it.write(bytes) }
+        val code = c.responseCode
+        if (code in 200..299) {
+            val id = JSONObject(c.inputStream.use { String(it.readBytes()) }).optString("id")
+            if (id.isNotBlank()) store(ctx).edit().putStringSet("pending", store(ctx).getStringSet("pending", emptySet()).orEmpty() + id).apply()
+            file.delete()
+            Beta.log("claude_feedback_sent", "id" to id, "kb" to bytes.size / 1024)
+            true
+        } else {
+            // The relay said no for a reason a retry won't fix (wrong key, too big): don't keep trying.
+            if (code in 400..499 && code != 408 && code != 429) file.delete()
+            Beta.log("claude_feedback_fail", "at" to "upload", "why" to "HTTP $code")
+            false
+        }
+    } catch (e: Exception) {
+        Beta.log("claude_feedback_fail", "at" to "upload", "why" to (e.message ?: e.javaClass.simpleName))
+        false
+    }
+
+    /** Every minute: sends reports still saved on the phone, asks how the sent ones went, and tells you when Claude is done. */
     suspend fun watch(ctx: Context) {
         while (true) {
+            if (on) withContext(Dispatchers.IO) {
+                val cutoff = System.currentTimeMillis() - 24 * 3_600_000L
+                for (f in outbox(ctx).listFiles()?.sortedBy { it.name }.orEmpty()) {
+                    if (f.lastModified() < cutoff) f.delete() else if (!upload(ctx, f)) break   // still no luck: next minute
+                }
+            }
             val pending = store(ctx).getStringSet("pending", emptySet()).orEmpty()
             if (on && pending.isNotEmpty()) withContext(Dispatchers.IO) {
                 runCatching {
@@ -250,15 +289,16 @@ fun ClaudeOverlay(model: KavModel) {
                     })
                     .put("pip", Pip.active)
                 scope.launch {
-                    val id = ClaudeFeedback.send(ctx, text.trim(), tap, size, frozen.orEmpty(), state)
+                    val sent = ClaudeFeedback.send(ctx, text.trim(), tap, size, frozen.orEmpty(), state)
                     sending = false
                     android.widget.Toast.makeText(
                         ctx,
-                        if (id != null) T("Sent to Claude. You'll get a notification when it's done.", "נשלח ל-Claude. תקבלו התראה כשזה מוכן.")
-                        else T("Couldn't send. Try again in a moment.", "השליחה נכשלה. נסו שוב עוד רגע."),
+                        if (sent) T("Sent to Claude. You'll get a notification when it's done.", "נשלח ל-Claude. תקבלו התראה כשזה מוכן.")
+                        else T("Saved. Kav will send it to Claude once the connection is better.", "נשמר. Kav תשלח ל-Claude כשהחיבור ישתפר."),
                         android.widget.Toast.LENGTH_LONG,
                     ).show()
-                    if (id != null) { asking = false; text = ""; frozen = null }
+                    // Either way it's safe on the phone now; nothing to type again.
+                    asking = false; text = ""; frozen = null
                 }
             }) { Text(if (sending) T("Sending…", "שולח…") else T("Send", "שליחה")) }
         },

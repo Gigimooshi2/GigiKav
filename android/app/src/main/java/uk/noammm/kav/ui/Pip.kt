@@ -204,12 +204,13 @@ private fun pipCells(
     // On a ride: when do I get off (GPS-estimated if aboard, else timetable)
     if (step is Step.Ride) {
         val ride = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0).first
-        val gps = rideEta(ride, fix, now, r)
+        val (mins, rough) = rideMinsLeft(ride, fix, now, r)
         val left = stopsLeft(ride, names, r, fix, now)
         val label = T("Get off", "ירידה") + (left?.let { l ->
             " · " + when (l) { 0 -> T("here", "כאן"); 1 -> T("next stop", "התחנה הבאה"); else -> T("$l stops", "$l תחנות") }
         } ?: "")
-        out.add(PipCell(label, (if (gps == null) "~" else "") + until(gps ?: ride.arr)))
+        // The same minutes as the ride card.
+        out.add(PipCell(label, if (mins < 0) "—" else (if (rough) "~" else "") + until(now + mins * 60L)))
     }
 
     // Next boarding after this step (or after the Start/Walk that leads to it)

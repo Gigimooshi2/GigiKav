@@ -97,6 +97,9 @@ fun DirectionsOnline(model: KavModel) {
     var autoOpen by remember { mutableStateOf<RecentTrip?>(null) }
     var linkTrip by remember { mutableStateOf<List<MoovitLink.Ride>?>(null) }
     val filters = model.filters
+    // "Change destination" on a bus: the request waiting for a place, and the bus-stop origin it set.
+    var busAsk by remember { mutableStateOf<ChangeDestination.From?>(null) }
+    var busPlace by remember { mutableStateOf<Place?>(null) }
 
     LaunchedEffect(model.returnHome) {
         if (model.returnHome) {
@@ -204,7 +207,7 @@ fun DirectionsOnline(model: KavModel) {
                 ))
             }
             // Kav Beta: bike to the nearest stop of a line that gets you there, then ride.
-            if (uk.noammm.kav.Beta.flag(FLAG_BIKE_TO_LINE) && timeType == Moovit.TIME_DEPARTURE) {
+            if (uk.noammm.kav.Beta.flag(FLAG_BIKE_TO_LINE) && timeType == Moovit.TIME_DEPARTURE && fromPlace !== busPlace) {
                 val net = model.net ?: runCatching { uk.noammm.kav.loadNet(ctx) }.getOrNull()
                 if (net != null) {
                     val start = if (departAt > 0) departAt / 1000 else System.currentTimeMillis() / 1000
@@ -335,6 +338,15 @@ fun DirectionsOnline(model: KavModel) {
         uk.noammm.kav.Reroute.addingFor = null
         altFor = d.takeIf { it.first != 0.0 || it.second != 0.0 }
         picking = "alt"
+    }
+
+    // "Change destination" on a bus: the place search, then routes from the bus's next stop.
+    LaunchedEffect(ChangeDestination.request) {
+        val req = ChangeDestination.request ?: return@LaunchedEffect
+        ChangeDestination.request = null
+        busAsk = req
+        model.placeQuery = ""
+        picking = "to"
     }
 
     // Trip notification tapped: open the running trip, not the home screen.
@@ -678,11 +690,20 @@ fun DirectionsOnline(model: KavModel) {
                     return@PlacePicker
                 }
                 if (which == "from") fromPlace = p else toPlace = p
+                busAsk?.takeIf { which == "to" }?.let { bus ->
+                    // From the bus: its next stop, when it gets there (a little before, so Moovit keeps
+                    // this very bus in). The running trip carries on until you start another.
+                    fromPlace = bus.place; busPlace = bus.place
+                    departAt = (maxOf(bus.at, System.currentTimeMillis() / 1000 + 30) - 45) * 1000
+                    timeType = Moovit.TIME_DEPARTURE
+                    open = null; autoOpen = null; linkTrip = null
+                }
+                busAsk = null
                 picking = null
                 if (which != "from" || toPlace != null) showResults = true
                 model.placeQuery = ""
             },
-            onDismiss = { picking = null; model.settingFavourite = null },
+            onDismiss = { picking = null; busAsk = null; model.settingFavourite = null },
             net = model.net,
             favourites = model.favourites,
             onSaveFavourites = { model.saveFavourites(ctx, it) },

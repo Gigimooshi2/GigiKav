@@ -651,15 +651,12 @@ internal fun StepCard(
             val progress = if (active) stopsProgress(ride, names, arrival, fix, now) else -1f
             // Same count as the floating window (stopsLeft); before the ride, all of it.
             val stopsLeft = (if (active) stopsLeft(ride, names, r, fix, now) else null) ?: (stops.size - 1)
-            val minLeft = if (!active) ride.minutes else {
-                // No live source and the timetable says you're already there: don't claim "0 min".
-                val eta = rideEta(ride, fix, now, r) ?: ride.arr.takeIf { now >= ride.dep && it > now }
-                eta?.let { minsUp(it, now).toInt() } ?: if (now >= ride.arr) -1 else ride.minutes
-            }
+            // The same minutes as the floating window (rideMinsLeft); "~" when it's only the timetable.
+            val (minLeft, rough) = if (!active) ride.minutes to false else rideMinsLeft(ride, fix, now, r)
             Card(
                 T("Ride $stopsLeft stops to", "נסיעה $stopsLeft תחנות אל").takeIf { stopsLeft > 0 } ?: T("Ride to", "נסיעה אל"),
                 active,
-                trailing = if (minLeft < 0) "—" else T("$minLeft min", "$minLeft דק׳"),
+                trailing = if (minLeft < 0) "—" else (if (rough) "~" else "") + T("$minLeft min", "$minLeft דק׳"),
             ) {
                 LineRow(ride, r)
                 Spacer(Modifier.height(K.gap2))
@@ -672,6 +669,9 @@ internal fun StepCard(
                 }
                 if (active && journey != null && stepIndex >= 0 && GetOffNearest.on) {
                     GetOffNearestPanel(journey, steps, stepIndex, fix, now)
+                }
+                if (active && journey != null && stepIndex >= 0 && ChangeDestination.on) {
+                    ChangeDestinationButton(journey, steps, stepIndex, fix)
                 }
             }
         }
