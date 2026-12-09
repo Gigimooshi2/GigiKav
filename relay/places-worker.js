@@ -22,6 +22,17 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/health") return json(200, { ok: true, configured: !!env.PLACES_KEY, feedback: !!env.FEEDBACK_KEY });
     if (url.pathname.startsWith("/v1/feedback")) return feedback(req, env, url);
+    // The owner's usage widget: today's and this month's requests against the caps. Owner's key only.
+    if (url.pathname === "/v1/usage") {
+      if (!env.FEEDBACK_KEY || req.headers.get("x-kav-feedback") !== env.FEEDBACK_KEY) return json(403, { error: "no" });
+      const usage = env.USAGE.get(env.USAGE.idFromName("usage"));
+      const u = await (await usage.fetch("https://usage/usage", { method: "POST", body: JSON.stringify({ day: today() }) })).json();
+      const next = new Date(); next.setUTCHours(24, 0, 0, 0);
+      return json(200, {
+        ...u, day: today(), resetsAt: next.toISOString(),
+        limits: { day: +env.GLOBAL_DAY || 300, perInstall: +env.PER_INSTALL_DAY || 60, monthFree: 10000 },
+      });
+    }
     if (req.headers.get("x-kav-app") !== APP_HEADER) return json(403, { error: "not a Kav client" });
     const install = (req.headers.get("x-kav-install") || "").slice(0, 64);
     if (!/^[A-Za-z0-9-]{8,64}$/.test(install)) return json(400, { error: "missing install id" });
@@ -83,6 +94,20 @@ export class Usage {
     const path = new URL(req.url).pathname;
     const b = await req.json();
     if (path === "/result") { this.add(b.day, b.install, b.kind, b.outcome); return Response.json({}); }
+    if (path === "/usage") {
+      // Requests that went to Google (what the caps and Google's bill count), today and this month.
+      const went = "outcome = 'sent'";
+      const kinds = (rows) => { const o = { autocomplete: 0, details: 0 }; for (const r of rows) o[r.kind] = r.n; return o; };
+      const t = kinds(this.sql.exec(`SELECT kind, SUM(n) AS n FROM hits WHERE day = ? AND ${went} GROUP BY kind`, b.day));
+      const m = kinds(this.sql.exec(`SELECT kind, SUM(n) AS n FROM hits WHERE day >= ? AND ${went} GROUP BY kind`, b.day.slice(0, 8) + "01"));
+      const capped = this.sql.exec("SELECT COALESCE(SUM(n),0) AS n FROM hits WHERE day = ? AND outcome IN ('daily limit', 'install limit')", b.day).one().n;
+      const errors = this.sql.exec("SELECT COALESCE(SUM(n),0) AS n FROM hits WHERE day = ? AND outcome LIKE 'google_%'", b.day).one().n;
+      const installs = this.sql.exec(`SELECT COUNT(DISTINCT install) AS n FROM hits WHERE day = ? AND ${went}`, b.day).one().n;
+      return Response.json({
+        today: { total: t.autocomplete + t.details, ...t, capped, errors, installs },
+        month: { total: m.autocomplete + m.details, ...m },
+      });
+    }
     // Counted against the caps: every request that went to Google.
     const sent = "outcome NOT IN ('daily limit', 'install limit')";
     const total = this.sql.exec(`SELECT COALESCE(SUM(n),0) AS n FROM hits WHERE day = ? AND ${sent}`, b.day).one().n;

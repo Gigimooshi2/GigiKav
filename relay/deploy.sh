@@ -17,8 +17,13 @@ if [ -z "$KV" ]; then
   KV=$(curl -sS "${AUTH[@]}" -X POST "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/storage/kv/namespaces" \
     -H "content-type: application/json" -d '{"title":"kav-places-stats"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['result']['id'])")
 fi
+# Cloudflare sometimes answers "please wait" (rate limit): say so instead of deploying on a wrong guess.
 TAG=$(curl -sS "${AUTH[@]}" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/scripts" \
-  | python3 -c "import sys,json;print(next((s.get('migration_tag') or '' for s in json.load(sys.stdin)['result'] if s['id']=='$NAME'),''))")
+  | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+if not d.get('success'): sys.exit('Cloudflare API: %s' % d.get('errors'))
+print(next((s.get('migration_tag') or '' for s in d['result'] if s['id']=='$NAME'),''))")
 python3 - "$TAG" "$KV" > metadata.json <<'PY'
 import json,sys
 tag=sys.argv[1]; kv=sys.argv[2]
