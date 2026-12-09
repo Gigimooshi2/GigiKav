@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
         // The popup window going away (closed, or finished after a trip) must not leave the app in popup mode.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isChangingConfigurations) Pip.active = false
         super.onDestroy()
@@ -166,6 +167,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lastRotation = mainDisplay()?.rotation ?: -1
+        runCatching {
+            getSystemService(android.hardware.display.DisplayManager::class.java)
+                ?.registerDisplayListener(displayListener, android.os.Handler(android.os.Looper.getMainLooper()))
+        }
         enableEdgeToEdge()
         Prefs.upgrade(this)
         K.accent = Color(Prefs.accent(this))
@@ -212,11 +218,66 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun updatePipParams() {
+    fun updatePipParams(ratio: Rational = Pip.ratio()) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Pip.ratio())
+        val builder = PictureInPictureParams.Builder().setAspectRatio(ratio)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(Pip.wanted).setSeamlessResizeEnabled(false)
         runCatching { setPictureInPictureParams(builder.build()) }
+    }
+
+    /*
+     * The floating window after the phone is turned. Android (not Kav) places it, and on a turn it can
+     * leave it tucked past the screen's edge with only a strip showing (its "stashed" state), e.g. over
+     * a full-screen video in landscape. An app can't move its floating window, but a change of shape
+     * makes Android work out its place again, inside the screen: so after a turn, if most of the window
+     * is off the screen, its shape is changed by a hair and put back.
+     */
+    private var lastRotation = -1
+    private var reseatJob: kotlinx.coroutines.Job? = null
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) {
+            val rot = mainDisplay()?.rotation ?: return
+            if (rot == lastRotation) return
+            lastRotation = rot
+            if (Pip.active) keepPipOnScreen()
+        }
+    }
+
+    private fun mainDisplay(): android.view.Display? = runCatching {
+        getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+    }.getOrNull()
+
+    /** How much of the floating window is on the screen, 0..1 (null when it can't be told: before Android 11). */
+    private fun pipOnScreen(): Float? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val b = runCatching { windowManager.currentWindowMetrics.bounds }.getOrNull() ?: return null
+        val size = android.graphics.Point().also { mainDisplay()?.getRealSize(it) ?: return null }
+        if (b.width() <= 0 || b.height() <= 0 || size.x <= 0) return null
+        val seen = android.graphics.Rect(b)
+        if (!seen.intersect(0, 0, size.x, size.y)) return 0f
+        return seen.width().toFloat() * seen.height() / (b.width().toFloat() * b.height())
+    }
+
+    private fun keepPipOnScreen() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        reseatJob?.cancel()
+        reseatJob = lifecycleScope.launch {
+            // Once the turn has settled, and again a little later in case Android was still moving it.
+            for (wait in longArrayOf(700, 1200, 2000)) {
+                kotlinx.coroutines.delay(wait)
+                if (!Pip.active) return@launch
+                val on = pipOnScreen()
+                if (on != null && on >= 0.85f) continue
+                val r = Pip.ratio()
+                updatePipParams(Rational(r.numerator * 100 + 1, r.denominator * 100))
+                kotlinx.coroutines.delay(450)
+                updatePipParams()
+                kotlinx.coroutines.delay(600)
+                Beta.log("pip_reseat", "wasOn" to on?.let { "%.2f".format(it) }, "nowOn" to pipOnScreen()?.let { "%.2f".format(it) }, "rotation" to lastRotation)
+            }
+        }
     }
 
     override fun onUserLeaveHint() {
