@@ -138,6 +138,8 @@ fun PlacePicker(
     var resolving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val placesVia = remember { uk.noammm.kav.data.GooglePlaces.via(ctx) }
+    // While you start typing: work out how the relay can be reached, so the first search isn't the slow one.
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uk.noammm.kav.data.GooglePlaces.warm(placesVia) } }
     var stations by remember { mutableStateOf<List<Moovit.Place>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -212,6 +214,8 @@ fun PlacePicker(
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("KavPlaces", "Google autocomplete failed", e)
+                // Android's log drops the details of "unknown host"; keep the reason in Kav Beta's own log.
+                uk.noammm.kav.Beta.log("places_fail", "kind" to "autocomplete", "why" to "${e.javaClass.simpleName}: ${e.message}")
                 emptyList()
             }
         }
@@ -220,7 +224,7 @@ fun PlacePicker(
         busy = waited == null && stations.isEmpty()
         val answer = waited ?: online.await()
         places = answer.getOrDefault(emptyList())
-        google = kotlinx.coroutines.withTimeoutOrNull(2500) { fromGoogle.await() } ?: emptyList()
+        google = kotlinx.coroutines.withTimeoutOrNull(3500) { fromGoogle.await() } ?: emptyList()
         error = answer.exceptionOrNull()?.takeIf { stations.isEmpty() && google.isEmpty() }?.let { it.message ?: it.javaClass.simpleName }
         busy = false
     }
@@ -359,6 +363,7 @@ fun PlacePicker(
                                 throw e
                             } catch (e: Exception) {
                                 android.util.Log.w("KavPlaces", "Google details failed", e)
+                                uk.noammm.kav.Beta.log("places_fail", "kind" to "details", "why" to "${e.javaClass.simpleName}: ${e.message}")
                                 null
                             }
                             resolving = false

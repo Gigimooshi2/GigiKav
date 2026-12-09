@@ -28,6 +28,8 @@ In code: `Beta.flag("name")`, always false in Kav.
 | `claude_button` (Kav Beta only) | An orange ✳ button on the screen's edge (drag it up or down). Press it, tap the part you mean, say what you want: the last ~15 s of Kav's own screen (one frame a second, nothing outside Kav), the spot, the app state and the last 15 s of the log (no locations) go to the relay (`/v1/feedback`, kept 3 days). `.github/workflows/claude-feedback.yml` checks every 5 minutes, has Claude change the app on `beta/dev`, pushes and starts a beta build; the phone gets a notification with Claude's summary. |
 | `change_destination` (Kav Beta only) | On the ride card: "Change destination". Opens the place search; the routes to the place you pick are planned from the next stop the bus you're on reaches, at the time it gets there (Moovit's prediction for that bus there, else scaled from your stop's), so they start with this bus rather than from where you happen to be. The running trip carries on until you start one of them. Logs `change_dest`. |
 
+**Places usage widget (beta channel only, no switch).** "Kav Places usage" in the launcher's widget list while the beta channel is on: Google Places requests that went through the relay today against the daily cap (bar, "37 of 300", requests left, when it resets), and this month's against Google's free 10,000 of each kind. It asks the relay's `/v1/usage` (owner's key only) every 15 minutes and on a tap. It counts what goes through the relay; a key of your own pasted in Settings goes straight to Google and isn't counted.
+
 ## Log
 
 Kav Beta logs everything it does to a 7-day file on the phone and streams it to a private ntfy.sh

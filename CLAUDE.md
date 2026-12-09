@@ -19,7 +19,8 @@ No ads, no account, no tracking. Hebrew and English, right-to-left in Hebrew.
 - `ui/BusStatus.kt`: what's known about a bus (live, at first stop, lost, scheduled, not seen, cancelled).
 - `Beta.kt`: Kav Beta (same app, a channel toggle in Settings): remote switches, full log.
 - Widgets: `LiveWidget.kt`, `StationWidget.kt`, `TripWidget.kt`, `PlacesWidget.kt`.
-- `relay/`: the Cloudflare Worker (Google Places relay, Claude-button reports). `tools/`: scripts.
+- `relay/`: the Cloudflare Worker (Google Places relay, Claude-button reports, usage numbers). `tools/`: scripts.
+  The app reaches it through `data/RelayNet.kt` only (it works around networks whose DNS refuses `workers.dev`).
 
 ## Conventions
 

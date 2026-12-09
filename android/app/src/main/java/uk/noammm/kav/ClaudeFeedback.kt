@@ -104,12 +104,13 @@ object ClaudeFeedback {
 
     private fun store(ctx: Context) = ctx.getSharedPreferences("kav_claude", Context.MODE_PRIVATE)
 
-    private fun open(ctx: Context, path: String, method: String = "GET") =
-        (URL(URL_BASE + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 8000; readTimeout = 30000
-            setRequestProperty("x-kav-feedback", Beta.topic(ctx))
-        }
+    /** A call to the relay's feedback endpoints (RelayNet: works where the phone's DNS refuses the relay's name). */
+    private fun call(ctx: Context, path: String, body: ByteArray? = null, readMs: Int = 30000) =
+        uk.noammm.kav.data.RelayNet.call(
+            URL_BASE + path, if (body != null) "POST" else "GET",
+            mapOf("x-kav-feedback" to Beta.topic(ctx)) + if (body != null) mapOf("content-type" to "application/json") else emptyMap(),
+            body, connectMs = 15000, readMs = readMs,
+        )
 
     private fun outbox(ctx: Context) = java.io.File(ctx.filesDir, "claude-outbox").apply { mkdirs() }
 
@@ -149,15 +150,10 @@ object ClaudeFeedback {
     /** One saved report to the relay. Gone from the phone once the relay has it (or refuses it for good). */
     private fun upload(ctx: Context, file: java.io.File): Boolean = try {
         val bytes = file.readBytes()
-        val c = open(ctx, "", "POST").apply {
-            connectTimeout = 15000; readTimeout = 120000
-            doOutput = true; setRequestProperty("content-type", "application/json")
-            setFixedLengthStreamingMode(bytes.size)
-        }
-        c.outputStream.use { it.write(bytes) }
-        val code = c.responseCode
+        val res = call(ctx, "", bytes, readMs = 120000)
+        val code = res.code
         if (code in 200..299) {
-            val id = JSONObject(c.inputStream.use { String(it.readBytes()) }).optString("id")
+            val id = JSONObject(res.text).optString("id")
             if (id.isNotBlank()) store(ctx).edit().putStringSet("pending", store(ctx).getStringSet("pending", emptySet()).orEmpty() + id).apply()
             file.delete()
             Beta.log("claude_feedback_sent", "id" to id, "kb" to bytes.size / 1024)
@@ -185,9 +181,9 @@ object ClaudeFeedback {
             val pending = store(ctx).getStringSet("pending", emptySet()).orEmpty()
             if (on && pending.isNotEmpty()) withContext(Dispatchers.IO) {
                 runCatching {
-                    val c = open(ctx, "/status")
-                    if (c.responseCode != 200) return@runCatching
-                    val items = JSONObject(c.inputStream.use { String(it.readBytes()) }).optJSONArray("items") ?: return@runCatching
+                    val res = call(ctx, "/status")
+                    if (res.code != 200) return@runCatching
+                    val items = JSONObject(res.text).optJSONArray("items") ?: return@runCatching
                     val left = pending.toMutableSet()
                     for (i in 0 until items.length()) {
                         val it = items.getJSONObject(i)

@@ -44,7 +44,7 @@ object Beta {
     fun setChannel(ctx: Context, on: Boolean) {
         Prefs.setBetaChannel(ctx, on)
         if (on) { channel = true; init(ctx); log("channel", "on" to true) }
-        else { log("channel", "on" to false); sendNow(); channel = false }
+        else { log("channel", "on" to false); sendNow(); channel = false; PlacesUsageWidget.setEnabled(ctx.applicationContext, false) }
     }
 
     private const val OWNER = "Gigimooshi2"
@@ -104,6 +104,7 @@ object Beta {
 
     fun init(ctx: Context) {
         channel = Prefs.betaChannel(ctx)
+        PlacesUsageWidget.setEnabled(ctx.applicationContext, on)
         if (!on || loop != null) return
         val c = ctx.applicationContext
         appCtx = c

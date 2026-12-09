@@ -72,6 +72,25 @@ object GooglePlaces {
         return JSONObject(body)
     }
 
+    /** A call through Kav's relay; RelayNet gets it there even where the phone's DNS refuses the relay's name. */
+    private fun relay(via: Via.Relay, kind: String, path: String, body: String?): JSONObject {
+        val t0 = System.currentTimeMillis()
+        val res = RelayNet.call(
+            RELAY + path, if (body != null) "POST" else "GET",
+            mapOf("x-kav-app" to RELAY_APP, "x-kav-install" to via.install) +
+                if (body != null) mapOf("Content-Type" to "application/json") else emptyMap(),
+            body?.toByteArray(Charsets.UTF_8),
+        )
+        uk.noammm.kav.Beta.log("places", "kind" to kind, "via" to "relay", "code" to res.code, "ms" to System.currentTimeMillis() - t0)
+        // 429: today's cap is reached; 503: the relay has no key yet. Either way, Moovit only for a while.
+        if (res.code == 429 || res.code == 503) relayRestUntil = System.currentTimeMillis() + RELAY_REST_MS
+        if (res.code !in 200..299) throw RuntimeException("Google Places HTTP ${res.code}")
+        return JSONObject(res.text)
+    }
+
+    /** Finds out, before the first search, how the relay can be reached from this network. */
+    fun warm(via: Via?) { if (via is Via.Relay) RelayNet.warm(RELAY) }
+
     fun autocomplete(via: Via, query: String, at: Pair<Double, Double>?): List<Suggestion> {
         val body = JSONObject()
             .put("input", query)
@@ -83,13 +102,14 @@ object GooglePlaces {
             body.put("locationBias", JSONObject().put("circle", JSONObject().put("center", center).put("radius", 30000.0)))
             body.put("origin", center)
         }
-        val url = if (via is Via.Relay) RELAY + "autocomplete" else "https://places.googleapis.com/v1/places:autocomplete"
-        val c = open(url, via).apply {
-            requestMethod = "POST"; doOutput = true
-            setRequestProperty("Content-Type", "application/json")
+        val root = if (via is Via.Relay) relay(via, "autocomplete", "autocomplete", body.toString()) else {
+            val c = open("https://places.googleapis.com/v1/places:autocomplete", via).apply {
+                requestMethod = "POST"; doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            read(c, via, "autocomplete")
         }
-        c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-        val root = read(c, via, "autocomplete")
         val out = ArrayList<Suggestion>()
         val arr = root.optJSONArray("suggestions") ?: return out
         for (i in 0 until arr.length()) {
@@ -107,11 +127,11 @@ object GooglePlaces {
 
     /** Ends the session: one Essentials-tier details call (location + address only). */
     fun resolve(via: Via, s: Suggestion): Moovit.Place {
-        val base = if (via is Via.Relay) RELAY + "place/" else "https://places.googleapis.com/v1/places/"
-        val url = base + URLEncoder.encode(s.placeId, "UTF-8") +
+        val tail = URLEncoder.encode(s.placeId, "UTF-8") +
             "?sessionToken=" + URLEncoder.encode(session, "UTF-8") + "&languageCode=" + lang()
         session = UUID.randomUUID().toString()
-        val root = read(open(url, via, fieldMask = "location,formattedAddress"), via, "details")
+        val root = if (via is Via.Relay) relay(via, "details", "place/$tail", null)
+            else read(open("https://places.googleapis.com/v1/places/$tail", via, fieldMask = "location,formattedAddress"), via, "details")
         val loc = root.optJSONObject("location") ?: throw RuntimeException("No location for this place")
         return Moovit.Place(
             name = s.main,

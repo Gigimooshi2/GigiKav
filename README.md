@@ -54,7 +54,8 @@ you're on the way.
 - Shops, restaurants and other businesses in search, from Google, through a small shared relay
   (`relay/`) that holds the Places key so it never ships in the app. The relay caps searches per
   phone per day and counts them by a random install id; it never stores what you type. Switch it
-  off in Settings, or paste your own key instead.
+  off in Settings, or paste your own key instead. Where the network's DNS won't look the relay's
+  address up, Kav asks a public resolver (1.1.1.1, then 8.8.8.8) for it over HTTPS.
 
 ## Getting it
 

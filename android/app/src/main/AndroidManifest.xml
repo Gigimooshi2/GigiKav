@@ -128,6 +128,17 @@
         <!-- "Ignore" on a faster-route notification -->
         <receiver android:name=".RerouteReceiver" android:exported="false" />
 
+        <!-- Kav Beta, the relay's owner: Google Places use against the daily cap. Off until the beta
+             channel is on (PlacesUsageWidget.setEnabled), so it isn't in everyone's widget list. -->
+        <receiver android:name=".PlacesUsageWidget" android:exported="false" android:enabled="false"
+            android:label="Kav Places usage">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_usage_info" />
+        </receiver>
+        <receiver android:name=".PlacesUsageRefresh" android:exported="false" />
+
         <!-- station widget: upcoming arrivals of one line at one stop -->
         <receiver android:name=".StationWidget" android:exported="false" android:label="Kav station">
             <intent-filter>
