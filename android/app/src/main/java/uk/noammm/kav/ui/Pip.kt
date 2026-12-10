@@ -64,6 +64,8 @@ fun PipOverlay(model: KavModel) {
         val stopNames = journey.resolved.stops + rememberStopNames(rideStops)
         val cells = pipCells(steps, index, journey, model.fix, now, stopNames)
         val showDetail = cells.isEmpty() || steps[index] !is Step.Walk
+        // Phone on its side: every line stays one line, a touch smaller.
+        val compact = uk.noammm.kav.Pip.landscape
         // Walking: the map, following you, like Google Maps' walking window; the step along the bottom.
         if (pipWalking(steps, index)) {
             // Before setting off ("Leave at …") the map already shows the walk ahead.
@@ -81,7 +83,7 @@ fun PipOverlay(model: KavModel) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(title, fontSize = 13.sp, lineHeight = 16.sp, color = K.text, fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     // Each cell with its label and its own colour (a live bus's time in green, as in the wide window).
                     if (cells.isNotEmpty()) Text(
                         buildAnnotatedString {
@@ -102,6 +104,16 @@ fun PipOverlay(model: KavModel) {
             }
             return@Box
         }
+        // Drawn for a window about 220 x 104 dp; a smaller one (Android sizes it, and you can pinch it)
+        // gets everything scaled down to fit instead of wrapped or cut. The system's large-text
+        // setting doesn't apply in here: there's no room for it.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val base = androidx.compose.ui.platform.LocalDensity.current
+        val fit = minOf(maxWidth / 220.dp, maxHeight / 104.dp).coerceIn(0.6f, 1f) * if (compact) 0.94f else 1f
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(base.density * fit, minOf(base.fontScale, 1f)),
+        ) {
         Row(Modifier.fillMaxSize().padding(horizontal = K.gap3, vertical = K.gap2), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(4.dp).fillMaxHeight(.7f).clip(RoundedCornerShape(999.dp)).background(K.accent))
             Spacer(Modifier.width(K.gap3))
@@ -116,7 +128,7 @@ fun PipOverlay(model: KavModel) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
                         title, fontSize = 15.sp, lineHeight = 19.sp, color = K.text, fontWeight = FontWeight.SemiBold,
-                        maxLines = if (cells.isEmpty()) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = if (cells.isEmpty() && !compact) 2 else 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     val (arrive, liveArrive) = liveArrival(steps, index, journey, model.fix, now)
@@ -133,19 +145,21 @@ fun PipOverlay(model: KavModel) {
                 if (showDetail && waitTint != null && detail.contains(" · ")) {
                     // Colour the state word and the time: "Off route · in 2 min".
                     val cut = detail.lastIndexOf(" · ", detail.lastIndexOf(" · ") - 1).let { if (it >= 0) it + 3 else detail.lastIndexOf(" · ") + 3 }
-                    Text(
-                        buildAnnotatedString {
-                            append(detail.substring(0, cut))
-                            withStyle(SpanStyle(color = waitTint, fontWeight = FontWeight.SemiBold)) {
-                                append(detail.substring(cut))
-                            }
-                        },
-                        fontSize = 12.sp, lineHeight = 15.sp, color = K.dim,
-                        maxLines = if (cells.isEmpty()) 2 else 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    // The state and the time ("Live · in 2 min") always whole on the line; the stop's
+                    // name before them gives way (it wrapped the time onto a second line).
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            detail.substring(0, cut), fontSize = 12.sp, lineHeight = 15.sp, color = K.dim,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            detail.substring(cut), fontSize = 12.sp, lineHeight = 15.sp, color = waitTint,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                        )
+                    }
                 } else if (showDetail) Text(
                     detail, fontSize = 12.sp, lineHeight = 15.sp, color = K.dim,
-                    maxLines = if (cells.isEmpty()) 2 else 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = if (cells.isEmpty() && !compact) 2 else 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (cells.isNotEmpty()) Row(
                     Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -160,6 +174,8 @@ fun PipOverlay(model: KavModel) {
                     }
                 }
             }
+        }
+        }
         }
     }
 }

@@ -109,7 +109,14 @@ object Pip {
     var wanted by mutableStateOf(false)
     /** Walking: the floating window stands upright for the map (Google Maps' walking window does too). */
     var portrait by mutableStateOf(false)
-    fun ratio() = if (portrait) Rational(2, 3) else Rational(2, 1)
+    /** The phone is turned on its side (often over a full-screen video): a flatter, smaller window. */
+    var landscape by mutableStateOf(false)
+    fun ratio() = when {
+        landscape && portrait -> Rational(4, 3)       // the walking map, not standing tall over a video
+        landscape -> Rational(47, 20)                 // about the flattest Android allows (2.39): least of the video covered
+        portrait -> Rational(2, 3)
+        else -> Rational(2, 1)
+    }
 }
 
 object PendingLink {
@@ -168,6 +175,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lastRotation = mainDisplay()?.rotation ?: -1
+        Pip.landscape = lastRotation == android.view.Surface.ROTATION_90 || lastRotation == android.view.Surface.ROTATION_270
         runCatching {
             getSystemService(android.hardware.display.DisplayManager::class.java)
                 ?.registerDisplayListener(displayListener, android.os.Handler(android.os.Looper.getMainLooper()))
@@ -241,6 +249,8 @@ class MainActivity : ComponentActivity() {
             val rot = mainDisplay()?.rotation ?: return
             if (rot == lastRotation) return
             lastRotation = rot
+            Pip.landscape = rot == android.view.Surface.ROTATION_90 || rot == android.view.Surface.ROTATION_270
+            updatePipParams()   // the window's shape follows the turn (and Android places it afresh)
             if (Pip.active) keepPipOnScreen()
         }
     }
@@ -271,7 +281,8 @@ class MainActivity : ComponentActivity() {
                 val on = pipOnScreen()
                 if (on != null && on >= 0.85f) continue
                 val r = Pip.ratio()
-                updatePipParams(Rational(r.numerator * 100 + 1, r.denominator * 100))
+                // A hair narrower, never wider: wider than Android's limit would be refused.
+                updatePipParams(Rational(r.numerator * 100 - 1, r.denominator * 100))
                 kotlinx.coroutines.delay(450)
                 updatePipParams()
                 kotlinx.coroutines.delay(600)
