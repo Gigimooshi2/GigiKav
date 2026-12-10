@@ -111,11 +111,38 @@ object Pip {
     var portrait by mutableStateOf(false)
     /** The phone is turned on its side (often over a full-screen video): a flatter, smaller window. */
     var landscape by mutableStateOf(false)
-    fun ratio() = when {
-        landscape && portrait -> Rational(4, 3)       // the walking map, not standing tall over a video
-        landscape -> Rational(47, 20)                 // about the flattest Android allows (2.39): least of the video covered
-        portrait -> Rational(2, 3)
-        else -> Rational(2, 1)
+    /** Flipped to change the window's shape by a hair, which makes Android place it afresh (see keepPipOnScreen). */
+    var nudge = false
+    fun ratio(): Rational {
+        val r = when {
+            landscape && portrait -> Rational(4, 3)       // the walking map, not standing tall over a video
+            landscape -> Rational(47, 20)                 // about the flattest Android allows (2.39): least of the video covered
+            portrait -> Rational(2, 3)
+            else -> Rational(2, 1)
+        }
+        // A hair narrower, never wider: wider than Android's limit would be refused.
+        return if (nudge) Rational(r.numerator * 100 - 1, r.denominator * 100) else r
+    }
+
+    /**
+     * Android tucks the floating window past the screen's edge ("stashed"), leaving a strip about
+     * 32 dp wide: after a fling, and on this Samsung again and again over a full-screen video.
+     * +1: tucked to the right (the window's left strip shows); -1: to the left; 0: not tucked.
+     */
+    fun stashSide(activity: android.app.Activity?): Int {
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
+        return runCatching {
+            val b = activity.windowManager.currentWindowMetrics.bounds
+            val size = android.graphics.Point()
+            activity.getSystemService(android.hardware.display.DisplayManager::class.java)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealSize(size)
+            when {
+                size.x <= 0 || b.width() <= 0 -> 0
+                b.right > size.x + b.width() / 4 -> 1
+                b.left < -b.width() / 4 -> -1
+                else -> 0
+            }
+        }.getOrDefault(0)
     }
 }
 
@@ -280,10 +307,8 @@ class MainActivity : ComponentActivity() {
                 if (!Pip.active) return@launch
                 val on = pipOnScreen()
                 if (on != null && on >= 0.85f) continue
-                val r = Pip.ratio()
-                // A hair narrower, never wider: wider than Android's limit would be refused.
-                updatePipParams(Rational(r.numerator * 100 - 1, r.denominator * 100))
-                kotlinx.coroutines.delay(450)
+                // One change of shape per try (changing it back straight away tucked it in again).
+                Pip.nudge = !Pip.nudge
                 updatePipParams()
                 kotlinx.coroutines.delay(600)
                 Beta.log("pip_reseat", "wasOn" to on?.let { "%.2f".format(it) }, "nowOn" to pipOnScreen()?.let { "%.2f".format(it) }, "rotation" to lastRotation)

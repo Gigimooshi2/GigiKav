@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
@@ -66,6 +67,17 @@ fun PipOverlay(model: KavModel) {
         val showDetail = cells.isEmpty() || steps[index] !is Step.Walk
         // Phone on its side: every line stays one line, a touch smaller.
         val compact = uk.noammm.kav.Pip.landscape
+        // Tucked past the edge by Android, only a strip showing: the key numbers go in that strip.
+        val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+        var stash by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                val side = uk.noammm.kav.Pip.stashSide(activity)
+                if (side != stash) { stash = side; uk.noammm.kav.Beta.log("pip_stash", "side" to side, "landscape" to compact) }
+                kotlinx.coroutines.delay(300)
+            }
+        }
+        if (stash != 0) PipStrip(pipStrip(steps, index, journey, model.fix, now), stash)
         // Walking: the map, following you, like Google Maps' walking window; the step along the bottom.
         if (pipWalking(steps, index)) {
             // Before setting off ("Leave at …") the map already shows the walk ahead.
@@ -176,6 +188,59 @@ fun PipOverlay(model: KavModel) {
             }
         }
         }
+        }
+    }
+}
+
+private class Strip(val line: String, val mins: String, val tint: androidx.compose.ui.graphics.Color?, val arrive: String)
+
+/** The few things worth a 32 dp strip: the line, the minutes (till it leaves, or till you get off), when you arrive. */
+private fun pipStrip(steps: List<Step>, index: Int, journey: ActiveJourney, fix: Fix?, now: Long): Strip {
+    val r = journey.resolved
+    val arrive = SimpleDateFormat("HH:mm", Locale.US).format(Date(liveArrival(steps, index, journey, fix, now).first * 1000))
+    fun line(ride: Moovit.Leg) = ride.shortName.ifBlank { r.line(ride.lineId)?.number.orEmpty() }
+    fun leaving(w: Step.Wait, dep: Moovit.Departure, ride: Moovit.Leg) =
+        Strip(line(ride), if (dep.status == 3) "✕" else "${((dep.timeUtc - now) / 60).coerceAtLeast(0)}", depTintOrNull(dep), arrive)
+    return when (val st = steps[index]) {
+        is Step.Ride -> {
+            val ride = boardingChoice(st.ride, st.wait, journey.chosen[st.legIndex] ?: 0).first
+            val (m, _) = rideMinsLeft(ride, fix, now, r)
+            Strip(line(ride), if (m < 0) "–" else "$m", null, arrive)
+        }
+        is Step.Wait -> {
+            val (ride, wait) = boardingChoice(st.ride, st.wait, journey.chosen[st.legIndex] ?: 0)
+            leaving(st, waitDeparture(r, ride, wait, now), ride)
+        }
+        else -> {
+            // Walking (or about to): the bus you're walking to; with none ahead, the walk itself.
+            val next = (index + 1..steps.lastIndex).firstOrNull { steps[it] is Step.Wait }?.let { steps[it] as Step.Wait }
+            if (next != null) {
+                val (ride, wait) = boardingChoice(next.ride, next.wait, journey.chosen[next.legIndex] ?: 0)
+                leaving(next, catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now, journey)), ride)
+            } else Strip("", (st as? Step.Walk)?.let { "${walkLeft(it.leg, fix, now).second}" } ?: "", null, arrive)
+        }
+    }
+}
+
+/** Drawn over the edge of the window that stays on screen while Android has it tucked away. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.PipStrip(s: Strip, side: Int) {
+    val base = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, minOf(base.fontScale, 1f)),
+    ) {
+        Column(
+            // Tucked to the right, the window's left strip is the part showing, and the other way round.
+            Modifier.align(if (side > 0) androidx.compose.ui.AbsoluteAlignment.CenterLeft else androidx.compose.ui.AbsoluteAlignment.CenterRight)
+                .zIndex(1f)   // over the map or the text that fills the rest of the window
+                .fillMaxHeight().width(31.dp).background(K.bg).padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            if (s.line.isNotBlank()) Text(s.line, fontSize = 11.sp, lineHeight = 13.sp, color = K.dim, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Text(s.mins, fontSize = 17.sp, lineHeight = 20.sp, color = s.tint ?: K.text, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            Text(T("min", "דק׳"), fontSize = 9.sp, lineHeight = 11.sp, color = K.dim, maxLines = 1, softWrap = false)
+            Spacer(Modifier.height(4.dp))
+            Text(s.arrive, fontSize = 9.sp, lineHeight = 11.sp, color = K.dim, maxLines = 1, softWrap = false)
         }
     }
 }
