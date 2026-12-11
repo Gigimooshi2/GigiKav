@@ -251,11 +251,14 @@ private fun pipStrip(
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.PipStrip(s: Strip, side: Int) {
     val base = androidx.compose.ui.platform.LocalDensity.current
+    // The whole window goes blank behind the strip. How much of a tucked window shows differs (about
+    // 32 dp in portrait, over twice that in landscape over a full-screen video), and whatever showed
+    // beside the strip was the start of the normal layout: cut mid-word and saying the same things again.
+    Box(Modifier.matchParentSize().zIndex(1f).background(K.bg)) {
     BoxWithConstraints(
-        // Tucked to the right, the window's left strip is the part showing, and the other way round.
+        // Tucked to the right, the window's left edge is the part sure to show, and the other way round.
         Modifier.align(if (side > 0) androidx.compose.ui.AbsoluteAlignment.CenterLeft else androidx.compose.ui.AbsoluteAlignment.CenterRight)
-            .zIndex(1f)   // over the map or the text that fills the rest of the window
-            .fillMaxHeight().width(31.dp).background(K.bg),
+            .fillMaxHeight().width(31.dp),
     ) {
         // Everything in the strip's height: a flat window (landscape) gets smaller text, not cut rows.
         val fit = (maxHeight / (if (s.stops != null) 92.dp else 68.dp)).coerceIn(0.6f, 1f)
@@ -289,6 +292,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PipStrip(s: Strip, side:
                 Text(s.arrive, fontSize = 9.sp, lineHeight = 11.sp, color = K.dim, maxLines = 1, softWrap = false)
             }
         }
+    }
     }
 }
 
