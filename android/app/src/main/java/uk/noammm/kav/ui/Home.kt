@@ -329,7 +329,7 @@ private fun JourneyCard(model: KavModel, journey: ActiveJourney, onResume: () ->
             kotlinx.coroutines.delay(1_000)
         }
     }
-    val steps = remember(journey.trip, journey.fromLabel, journey.toLabel) {
+    val steps = remember(journey.trip, journey.fromLabel, journey.toLabel, uk.noammm.kav.WalkRecal.version) {
         buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
     }
     val current = model.journeyStep.coerceIn(0, steps.lastIndex)

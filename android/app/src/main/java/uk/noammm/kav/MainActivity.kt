@@ -644,6 +644,11 @@ private fun Shell(model: KavModel) {
         }
     }
 
+    // Kav Beta: a walk you've strayed from is planned again from where you are.
+    LaunchedEffect(model.activeJourney?.trip, WalkRecal.on) {
+        if (model.activeJourney != null && WalkRecal.on) WalkRecal.run(model)
+    }
+
     // Smart reroute: keep looking for a faster way while the trip runs.
     LaunchedEffect(model.activeJourney?.trip, Reroute.enabled) {
         if (model.activeJourney == null || !Reroute.enabled) { Reroute.clear(ctx); return@LaunchedEffect }
@@ -689,9 +694,15 @@ private fun Shell(model: KavModel) {
     }
     LaunchedEffect(model.activeJourney?.trip) {
         val journey = model.activeJourney ?: return@LaunchedEffect
-        val steps = buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
+        var steps = buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
+        var walkVersion = WalkRecal.version
         while (true) {
             val current = model.activeJourney?.takeIf { it.trip === journey.trip } ?: break
+            // A recalculated walk: follow its new path.
+            if (WalkRecal.version != walkVersion) {
+                walkVersion = WalkRecal.version
+                steps = buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
+            }
             val next = journeyProgress(
                 steps, model.journeyStep, current.resolved, current.chosen,
                 System.currentTimeMillis() / 1000, model.fix,

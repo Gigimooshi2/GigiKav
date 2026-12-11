@@ -91,7 +91,8 @@ internal sealed class Step {
 }
 
 internal fun buildSteps(trip: Moovit.Itinerary, fromLabel: String, toLabel: String): List<Step> {
-    val all = trip.legs
+    // The trip's legs, with a walk you strayed from as recalculated from where you were (WalkRecal).
+    val all = uk.noammm.kav.WalkRecal.legs(trip)
     val whole = all.flatMap { it.shape }
     val out = ArrayList<Step>()
     out.add(Step.Start(fromLabel, trip.dep, all.firstOrNull { it.shape.isNotEmpty() }?.shape ?: whole))
@@ -158,12 +159,14 @@ internal fun soonestFirst(
     r.departures(o.first, o.second).filter { it.timeUtc >= now - 60 }.minOfOrNull { it.timeUtc } ?: Long.MAX_VALUE
 }
 
-internal fun chosenLegs(trip: Moovit.Itinerary, chosen: Map<Int, Int>): List<Moovit.Leg> =
-    trip.legs.mapIndexed { i, l ->
+internal fun chosenLegs(trip: Moovit.Itinerary, chosen: Map<Int, Int>): List<Moovit.Leg> {
+    val legs = uk.noammm.kav.WalkRecal.legs(trip)
+    return legs.mapIndexed { i, l ->
         if (l.kind != Moovit.LegKind.RIDE) l else boardingChoice(
-            l, trip.legs.getOrNull(i - 1)?.takeIf { it.kind == Moovit.LegKind.WAIT }, chosen[i] ?: 0,
+            l, legs.getOrNull(i - 1)?.takeIf { it.kind == Moovit.LegKind.WAIT }, chosen[i] ?: 0,
         ).first
     }
+}
 
 @Composable
 fun StartButton(resume: Boolean = false, onClick: () -> Unit) {
@@ -205,7 +208,7 @@ fun NavigateScreen(
     val now by produceState(System.currentTimeMillis() / 1000) {
         while (true) { kotlinx.coroutines.delay(1000); value = System.currentTimeMillis() / 1000 }
     }
-    val steps = remember(trip, fromLabel, toLabel) { buildSteps(trip, fromLabel, toLabel) }
+    val steps = remember(trip, fromLabel, toLabel, uk.noammm.kav.WalkRecal.version) { buildSteps(trip, fromLabel, toLabel) }
     val journey = model.activeJourney?.takeIf { it.trip === trip }
     val chosen: Map<Int, Int> = journey?.chosen ?: emptyMap()
     fun choose(leg: Int, option: Int) {

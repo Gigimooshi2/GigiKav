@@ -41,7 +41,7 @@ fun PipOverlay(model: KavModel) {
             Text(T("Trip ended", "הנסיעה הסתיימה"), fontSize = 15.sp, color = K.dim, modifier = Modifier.padding(K.gap4))
             return@Box
         }
-        val steps = remember(journey.trip, journey.fromLabel, journey.toLabel) {
+        val steps = remember(journey.trip, journey.fromLabel, journey.toLabel, uk.noammm.kav.WalkRecal.version) {
             buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
         }
         val index = model.journeyStep.coerceIn(0, steps.lastIndex)
