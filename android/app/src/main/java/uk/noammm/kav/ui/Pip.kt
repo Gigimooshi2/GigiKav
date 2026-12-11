@@ -85,34 +85,50 @@ fun PipOverlay(model: KavModel) {
             NavigateMap(
                 journey.trip, journey.resolved, mapStep, journey.chosen, model.here, model.fix, model.heading, now,
                 following = true, modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 64.dp), compact = true,
+                contentPadding = PaddingValues(bottom = 72.dp), compact = true,
             )
             val (arrive, liveArrive) = liveArrival(steps, index, journey, model.fix, now)
-            Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().background(K.bg.copy(alpha = .88f))
-                    .padding(horizontal = K.gap3, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 13.sp, lineHeight = 16.sp, color = K.text, fontWeight = FontWeight.SemiBold,
-                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    // Each cell with its label and its own colour (a live bus's time in green, as in the wide window).
-                    if (cells.isNotEmpty()) Text(
-                        buildAnnotatedString {
-                            cells.forEachIndexed { i, c ->
-                                if (i > 0) append("  ·  ")
-                                append(c.label.substringBefore(" · ") + " ")
-                                withStyle(SpanStyle(color = c.tint ?: K.text, fontWeight = FontWeight.SemiBold)) { append(c.value) }
-                            }
-                        },
-                        fontSize = 12.sp, lineHeight = 15.sp, color = K.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+            val bus = cells.firstOrNull { it.name != null }
+            val walk = cells.firstOrNull { it.name == null }
+            // Under the map: where to, when your bus leaves, and the rest. The bus's time is never
+            // cut: a long line name gives way to it, and in a small window everything scales down.
+            BoxWithConstraints(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+                val base = androidx.compose.ui.platform.LocalDensity.current
+                val fit = (maxWidth / 200.dp).coerceIn(0.62f, 1f)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides
+                        androidx.compose.ui.unit.Density(base.density * fit, minOf(base.fontScale, 1f)),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().background(K.bg.copy(alpha = .88f)).padding(horizontal = K.gap3, vertical = 5.dp),
+                    ) {
+                        Text(title, fontSize = 13.sp, lineHeight = 16.sp, color = K.text, fontWeight = FontWeight.SemiBold,
+                            maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                        if (bus != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                bus.name.orEmpty(), fontSize = 12.sp, lineHeight = 15.sp, color = K.dim,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                            )
+                            val verb = bus.label.removePrefix(bus.name.orEmpty()).trim()
+                            if (verb.isNotEmpty()) Text(" $verb", fontSize = 12.sp, lineHeight = 15.sp, color = K.dim, maxLines = 1, softWrap = false)
+                            Text(
+                                " " + bus.value, fontSize = 13.sp, lineHeight = 15.sp, color = bus.tint ?: K.text,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (walk != null) Text(
+                                walk.label.substringBefore(" · ") + " " + walk.value + "  ·  ", fontSize = 11.sp, lineHeight = 14.sp,
+                                color = K.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Text(T("Arrive ", "הגעה "), fontSize = 11.sp, lineHeight = 14.sp, color = K.dim, maxLines = 1, softWrap = false)
+                            Text(
+                                SimpleDateFormat("HH:mm", Locale.US).format(Date(arrive * 1000)), fontSize = 11.sp, lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold, color = if (liveArrive) K.live else K.text, maxLines = 1, softWrap = false,
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.width(K.gap2))
-                Text(
-                    SimpleDateFormat("HH:mm", Locale.US).format(Date(arrive * 1000)),
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (liveArrive) K.live else K.text,
-                )
             }
             return@Box
         }
@@ -255,7 +271,8 @@ internal fun pipWalking(steps: List<Step>, index: Int): Boolean {
     return step is Step.Walk || (step is Step.Start && steps.getOrNull(index + 1) is Step.Walk)
 }
 
-private class PipCell(val label: String, val value: String, val tint: androidx.compose.ui.graphics.Color? = null)
+/** [name]: the line's name when the cell is about a bus; it starts [label] and is the part that may be shortened. */
+private class PipCell(val label: String, val value: String, val tint: androidx.compose.ui.graphics.Color? = null, val name: String? = null)
 
 private fun depTintOrNull(d: Moovit.Departure) =
     if (d.state == Moovit.TimeState.STATIC || d.state == Moovit.TimeState.STATISTICAL) null else depColour(d)
@@ -314,11 +331,11 @@ private fun pipCells(
         val dep = catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now, journey))
         val m = ((dep.timeUtc - now) / 60).toInt()
         out.add(
-            if (dep.status == 3) PipCell(line(ride), T("cancelled", "מבוטל"))
+            if (dep.status == 3) PipCell(line(ride), T("cancelled", "מבוטל"), name = line(ride))
             else PipCell(
                 line(ride) + " " + T("leaves", "יוצא"),
                 when { m <= 0 -> T("now", "עכשיו"); m < 60 -> T("$m min", "$m דק׳"); else -> hm.format(Date(dep.timeUtc * 1000)) },
-                tint = depTintOrNull(dep),
+                tint = depTintOrNull(dep), name = line(ride),
             )
         )
     }
