@@ -1,0 +1,16 @@
+{
+  "_": "Readable names for the 'In beta, not in prod' list (tools/beta_features.py). 'switches' are Kav Beta switches by name; 'files' are things with no switch that only show on the beta channel, found by their source file. Anything not named here still appears, under its switch name. Changes that are only on the beta branch are listed by their commit title and need nothing here.",
+  "switches": {
+    "bus_estimate": {"en": "Buses drawn where they are now on the trip map", "he": "אוטובוסים מצוירים היכן שהם עכשיו במפת הנסיעה"},
+    "route_variants": {"en": "Hidden-routes probe (logging only)", "he": "בדיקת מסלולים נסתרים (רישום בלבד)"},
+    "get_off_nearest": {"en": "Get off closest to where you're going", "he": "לרדת הכי קרוב ליעד"},
+    "bike_to_line": {"en": "Cycle to a line, then ride", "he": "רכיבה לקו ואז נסיעה"},
+    "claude_button": {"en": "Claude button", "he": "כפתור Claude"},
+    "change_destination": {"en": "Change destination from the bus", "he": "שינוי יעד מתוך האוטובוס"},
+    "warm_mode": {"en": "Warm mode", "he": "מצב חמים"}
+  },
+  "files": {
+    "android/app/src/main/java/uk/noammm/kav/PlacesUsageWidget.kt": {"en": "Places usage widget", "he": "ווידג'ט שימוש ב-Places"},
+    "android/app/src/main/java/uk/noammm/kav/BetaFeaturesWidget.kt": {"en": "This widget (in beta, not in prod)", "he": "הווידג'ט הזה (בבטא ולא בגרסה הרגילה)"}
+  }
+}

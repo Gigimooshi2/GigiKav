@@ -139,6 +139,16 @@
         </receiver>
         <receiver android:name=".PlacesUsageRefresh" android:exported="false" />
 
+        <!-- Kav Beta: what's in the beta and not in prod. Off until the beta channel is on, like the one above. -->
+        <receiver android:name=".BetaFeaturesWidget" android:exported="false" android:enabled="false"
+            android:label="Kav beta features">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_features_info" />
+        </receiver>
+        <receiver android:name=".BetaFeaturesRefresh" android:exported="false" />
+
         <!-- station widget: upcoming arrivals of one line at one stop -->
         <receiver android:name=".StationWidget" android:exported="false" android:label="Kav station">
             <intent-filter>

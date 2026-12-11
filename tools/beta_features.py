@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""What is in Kav Beta and not in prod, worked out from the code, for the beta's home-screen widget.
+
+    python3 tools/beta_features.py --releases releases.json --this-beta 155 > features.json
+
+Run by the build on every beta build (.github/workflows/build.yml), from a full clone with
+origin/main fetched. Nothing here is kept by hand except the readable names in
+beta/feature_names.json:
+
+  - "code": changes on the beta branch that main doesn't have (git log origin/main..HEAD), by their
+    commit title. They leave the list when the beta is merged to main.
+  - "switch": features whose code is in main too but only run on the beta channel: a Kav Beta switch
+    used as Beta.flag(...) in main's code, or a beta-channel-only file. They leave the list when main
+    ships them (Beta.shipped, or no switch at all).
+
+"since" is the first published beta build that contains the change: the earliest beta-2.0.N release
+whose commit has it as an ancestor (releases.json is GitHub's release list); a change newer than
+every release gets --this-beta, the build that is running.
+"""
+import argparse, datetime, json, re, subprocess, sys
+
+def git(*a, ok=False):
+    r = subprocess.run(("git",) + a, capture_output=True, text=True)
+    if r.returncode and not ok:
+        sys.exit("git %s: %s" % (" ".join(a), r.stderr.strip()))
+    return r.stdout
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--releases", required=True)
+    ap.add_argument("--this-beta", type=int, default=0)
+    ap.add_argument("--main", default="origin/main")
+    ap.add_argument("--head", default="HEAD")
+    a = ap.parse_args()
+    names = json.load(open("beta/feature_names.json"))
+    rel = json.load(open(a.releases))
+
+    betas = []   # (number, sha) of published beta builds, oldest first
+    for r in rel:
+        m = re.fullmatch(r"beta-2\.0\.(\d+)", r.get("tag_name", ""))
+        sha = r.get("target_commitish", "")
+        if m and re.fullmatch(r"[0-9a-f]{40}", sha) and subprocess.run(["git", "cat-file", "-e", sha]).returncode == 0:
+            betas.append((int(m.group(1)), sha))
+    betas.sort()
+    prod = next((r["tag_name"] for r in rel if not r.get("prerelease") and not r.get("draft") and r.get("tag_name", "").startswith("v")), "")
+
+    def since(commit):
+        for n, sha in betas:
+            if subprocess.run(["git", "merge-base", "--is-ancestor", commit, sha]).returncode == 0:
+                return n
+        return a.this_beta or None
+
+    items = []
+    # 1. Only on the beta branch.
+    only_beta = set()
+    for line in git("log", "--no-merges", "--format=%H%x09%s", f"{a.main}..{a.head}", "--", "android", "relay").splitlines():
+        sha, title = line.split("\t", 1)
+        only_beta.add(sha)
+        items.append({"kind": "code", "name": {"en": title, "he": title}, "since": since(sha)})
+
+    # 2. In main's code too, but only on for the beta channel.
+    def src(ref):
+        return git("grep", "-hE", r'const val FLAG\w* = "|Beta\.flag\(', ref, "--", "android", ok=True)
+    def beta_only_switches(ref):
+        text = src(ref)
+        consts = dict(re.findall(r'const val (FLAG\w*) = "(\w+)"', text))
+        return {consts[c] for c in re.findall(r"Beta\.flag\((\w+)\)", text) if c in consts} | set(re.findall(r'Beta\.flag\("(\w+)"\)', text))
+    in_main = beta_only_switches(a.main)
+    for flag in sorted(beta_only_switches(a.head)):
+        first = git("log", "--reverse", "--format=%H", "-S", f'"{flag}"', a.head, "--", "android").split()
+        if first and first[0] in only_beta:
+            continue   # its code isn't in main at all: already listed above by its commit
+        if flag not in in_main:
+            continue   # main has shipped it (or dropped the switch)
+        items.append({"kind": "switch", "flag": flag, "name": names["switches"].get(flag, {"en": flag, "he": flag}),
+                      "since": since(first[0]) if first else None})
+    for path, name in names.get("files", {}).items():
+        if subprocess.run(["git", "cat-file", "-e", f"{a.main}:{path}"], capture_output=True).returncode:
+            continue   # not in main: if it's on the beta branch, its commit is listed above
+        first = git("log", "--reverse", "--diff-filter=A", "--format=%H", a.head, "--", path).split()
+        items.append({"kind": "switch", "name": name, "since": since(first[0]) if first else None})
+
+    items.sort(key=lambda i: (-(i["since"] or 0), i["kind"], i["name"]["en"]))
+    json.dump({
+        "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "prod": prod, "beta": f"beta-2.0.{a.this_beta}" if a.this_beta else (f"beta-2.0.{betas[-1][0]}" if betas else ""),
+        "items": items,
+    }, sys.stdout, ensure_ascii=False, indent=1)
+
+if __name__ == "__main__":
+    main()
