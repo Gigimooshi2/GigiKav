@@ -6,5 +6,6 @@
   "get_off_nearest": true,
   "bike_to_line": true,
   "claude_button": true,
-  "change_destination": true
+  "change_destination": true,
+  "warm_mode": true
 }

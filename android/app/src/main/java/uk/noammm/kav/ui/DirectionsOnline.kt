@@ -280,9 +280,12 @@ fun DirectionsOnline(model: KavModel) {
         }
     }
 
-    val shown = remember(raw, sort, filters, resolved) {
+    // Kav Beta, Warm mode: its own order (least time outside first) and its own look.
+    LaunchedEffect(Unit) { Warm.load(ctx) }
+    val warm = Warm.on
+    val shown = remember(raw, sort, filters, resolved, warm) {
         val kept = filterResults(raw, filters, resolved)
-        when (sort) {
+        if (warm) Warm.sorted(kept, resolved) else when (sort) {
             Sort.RECOMMENDED -> kept
             Sort.FASTEST -> kept.sortedBy { it.durationMin }
             Sort.EARLIEST_DEPARTURE -> kept.sortedBy { it.dep }
@@ -560,6 +563,9 @@ fun DirectionsOnline(model: KavModel) {
                         onOrder = { orderOpen = true },
                     )
                     PreciseLocationNudge()
+                    if (Warm.available) Row(Modifier.padding(start = K.gap3, end = K.gap3, bottom = K.gap2)) {
+                        WarmPill(warm) { Warm.set(ctx, !warm) }
+                    }
                 }
             }
             if (timeType != Moovit.TIME_LAST && fromLL != null && toLL != null && error != TOO_CLOSE) item(key = "shift") {
@@ -622,6 +628,22 @@ fun DirectionsOnline(model: KavModel) {
                         else T("Every route found is switched off in your filters.", "כל המסלולים שנמצאו הוסתרו על ידי המסננים שלכם."),
                         Modifier.padding(K.gap4),
                     )
+                }
+                warm -> {
+                    item(key = "warm") { Box(Modifier.padding(horizontal = K.gap3).padding(bottom = K.gap2)) { WarmBanner() } }
+                    items(shown.size) { i ->
+                        Box(Modifier.padding(horizontal = K.gap3).padding(bottom = K.gap2).popIn(i, raw to "warm")) {
+                            WarmCard(shown[i], resolved, warmest = i == 0) {
+                                uk.noammm.kav.Beta.log("warm_pick", "rank" to i, "outside" to Warm.outside(shown[i], resolved).total,
+                                    "least" to Warm.outside(shown[0], resolved).total)
+                                toPlace?.let { to -> Prefs.noteTripRoute(ctx, fromPlace, to, shown[i]) }
+                                open = OpenTrip(
+                                    shown[i], resolved, fromPlace?.name ?: T("Current location", "המיקום הנוכחי"),
+                                    toPlace?.name ?: T("Destination", "יעד"),
+                                )
+                            }
+                        }
+                    }
                 }
                 else -> {
                     items(shown.size) { i ->

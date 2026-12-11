@@ -579,7 +579,7 @@ private fun showMinutes(index: Int, leg: StripItem): Boolean =
 private val PIP_OVERHANG = 5.dp
 
 @Composable
-private fun RouteStrip(it: Moovit.Itinerary, r: Moovit.Resolved) {
+internal fun RouteStrip(it: Moovit.Itinerary, r: Moovit.Resolved) {
     val shown = stripItems(it)
     FlowRow(
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -672,7 +672,7 @@ internal fun BikeGlyph(tint: Color = K.muted) {
 }
 
 @Composable
-private fun DepartureLine(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long) {
+internal fun DepartureLine(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long) {
     val taxi = it.legs.take(2).firstOrNull { l -> l.kind == Moovit.LegKind.TAXI }
     if (taxi != null) {
         val mins = (((taxi.dep - now) + 59) / 60).coerceAtLeast(0)
