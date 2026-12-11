@@ -77,7 +77,7 @@ fun PipOverlay(model: KavModel) {
                 kotlinx.coroutines.delay(300)
             }
         }
-        if (stash != 0) PipStrip(pipStrip(steps, index, journey, model.fix, now), stash)
+        if (stash != 0) PipStrip(pipStrip(steps, index, journey, model.fix, now, stopNames), stash)
         // Walking: the map, following you, like Google Maps' walking window; the step along the bottom.
         if (pipWalking(steps, index)) {
             // Before setting off ("Leave at …") the map already shows the walk ahead.
@@ -194,7 +194,11 @@ fun PipOverlay(model: KavModel) {
                     horizontalArrangement = Arrangement.spacedBy(K.gap3),
                 ) {
                     for (c in cells) Column(Modifier.weight(1f)) {
-                        Text(c.label, fontSize = 10.sp, lineHeight = 12.sp, color = K.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            c.label, fontSize = 10.sp, lineHeight = 12.sp, color = c.labelTint ?: K.dim,
+                            fontWeight = if (c.labelTint != null) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             c.value, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = c.tint ?: K.text, fontWeight = FontWeight.SemiBold,
@@ -208,31 +212,36 @@ fun PipOverlay(model: KavModel) {
     }
 }
 
-private class Strip(val line: String, val mins: String, val tint: androidx.compose.ui.graphics.Color?, val arrive: String)
+/** [stops]: stations left on the ride you're on (null when not riding); 1 = the next one is yours. */
+private class Strip(
+    val line: String, val mins: String, val tint: androidx.compose.ui.graphics.Color?, val arrive: String, val stops: Int? = null,
+)
 
-/** The few things worth a 32 dp strip: the line, the minutes (till it leaves, or till you get off), when you arrive. */
-private fun pipStrip(steps: List<Step>, index: Int, journey: ActiveJourney, fix: Fix?, now: Long): Strip {
+/** The few things worth a 32 dp strip: the line, the minutes (till it leaves, or till you get off), the stations left, when you arrive. */
+private fun pipStrip(
+    steps: List<Step>, index: Int, journey: ActiveJourney, fix: Fix?, now: Long, names: Map<Int, Moovit.StopInfo>,
+): Strip {
     val r = journey.resolved
     val arrive = SimpleDateFormat("HH:mm", Locale.US).format(Date(liveArrival(steps, index, journey, fix, now).first * 1000))
     fun line(ride: Moovit.Leg) = ride.shortName.ifBlank { r.line(ride.lineId)?.number.orEmpty() }
-    fun leaving(w: Step.Wait, dep: Moovit.Departure, ride: Moovit.Leg) =
+    fun leaving(dep: Moovit.Departure, ride: Moovit.Leg) =
         Strip(line(ride), if (dep.status == 3) "✕" else "${((dep.timeUtc - now) / 60).coerceAtLeast(0)}", depTintOrNull(dep), arrive)
     return when (val st = steps[index]) {
         is Step.Ride -> {
             val ride = boardingChoice(st.ride, st.wait, journey.chosen[st.legIndex] ?: 0).first
             val (m, _) = rideMinsLeft(ride, fix, now, r)
-            Strip(line(ride), if (m < 0) "–" else "$m", null, arrive)
+            Strip(line(ride), if (m < 0) "–" else "$m", null, arrive, stops = stopsLeft(ride, names, r, fix, now))
         }
         is Step.Wait -> {
             val (ride, wait) = boardingChoice(st.ride, st.wait, journey.chosen[st.legIndex] ?: 0)
-            leaving(st, waitDeparture(r, ride, wait, now), ride)
+            leaving(waitDeparture(r, ride, wait, now), ride)
         }
         else -> {
             // Walking (or about to): the bus you're walking to; with none ahead, the walk itself.
             val next = (index + 1..steps.lastIndex).firstOrNull { steps[it] is Step.Wait }?.let { steps[it] as Step.Wait }
             if (next != null) {
                 val (ride, wait) = boardingChoice(next.ride, next.wait, journey.chosen[next.legIndex] ?: 0)
-                leaving(next, catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now, journey)), ride)
+                leaving(catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now, journey)), ride)
             } else Strip("", (st as? Step.Walk)?.let { "${walkLeft(it.leg, fix, now).second}" } ?: "", null, arrive)
         }
     }
@@ -242,21 +251,43 @@ private fun pipStrip(steps: List<Step>, index: Int, journey: ActiveJourney, fix:
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.PipStrip(s: Strip, side: Int) {
     val base = androidx.compose.ui.platform.LocalDensity.current
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, minOf(base.fontScale, 1f)),
+    BoxWithConstraints(
+        // Tucked to the right, the window's left strip is the part showing, and the other way round.
+        Modifier.align(if (side > 0) androidx.compose.ui.AbsoluteAlignment.CenterLeft else androidx.compose.ui.AbsoluteAlignment.CenterRight)
+            .zIndex(1f)   // over the map or the text that fills the rest of the window
+            .fillMaxHeight().width(31.dp).background(K.bg),
     ) {
-        Column(
-            // Tucked to the right, the window's left strip is the part showing, and the other way round.
-            Modifier.align(if (side > 0) androidx.compose.ui.AbsoluteAlignment.CenterLeft else androidx.compose.ui.AbsoluteAlignment.CenterRight)
-                .zIndex(1f)   // over the map or the text that fills the rest of the window
-                .fillMaxHeight().width(31.dp).background(K.bg).padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        // Everything in the strip's height: a flat window (landscape) gets smaller text, not cut rows.
+        val fit = (maxHeight / (if (s.stops != null) 92.dp else 68.dp)).coerceIn(0.6f, 1f)
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, minOf(base.fontScale, 1f) * fit),
         ) {
-            if (s.line.isNotBlank()) Text(s.line, fontSize = 11.sp, lineHeight = 13.sp, color = K.dim, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-            Text(s.mins, fontSize = 17.sp, lineHeight = 20.sp, color = s.tint ?: K.text, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-            Text(T("min", "דק׳"), fontSize = 9.sp, lineHeight = 11.sp, color = K.dim, maxLines = 1, softWrap = false)
-            Spacer(Modifier.height(4.dp))
-            Text(s.arrive, fontSize = 9.sp, lineHeight = 11.sp, color = K.dim, maxLines = 1, softWrap = false)
+            Column(
+                Modifier.fillMaxSize().padding(vertical = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                // A long line name ("סבבוס לבן") can't fit 31 dp: smaller, then shortened, never spilling over.
+                if (s.line.isNotBlank()) Text(
+                    s.line, fontSize = if (s.line.length > 4) 8.sp else 11.sp, lineHeight = 13.sp, color = K.dim,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(s.mins, fontSize = 17.sp, lineHeight = 20.sp, color = s.tint ?: K.text, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(T("min", "דק׳"), fontSize = 9.sp, lineHeight = 11.sp, color = K.dim, maxLines = 1, softWrap = false)
+                s.stops?.let { n ->
+                    // Stations left; green from the moment the next one is yours.
+                    val near = n <= 1
+                    val colour = if (near) K.live else K.text
+                    Spacer(Modifier.height(3.dp))
+                    if (n >= 2) Text("$n", fontSize = 13.sp, lineHeight = 15.sp, color = colour, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Text(
+                        when (n) { 0 -> T("here", "כאן"); 1 -> T("next", "הבאה"); else -> T("stops", "תחנות") },
+                        fontSize = if (near) 10.sp else 8.sp, lineHeight = 11.sp, color = if (near) K.live else K.dim,
+                        fontWeight = if (near) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(s.arrive, fontSize = 9.sp, lineHeight = 11.sp, color = K.dim, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
@@ -272,7 +303,10 @@ internal fun pipWalking(steps: List<Step>, index: Int): Boolean {
 }
 
 /** [name]: the line's name when the cell is about a bus; it starts [label] and is the part that may be shortened. */
-private class PipCell(val label: String, val value: String, val tint: androidx.compose.ui.graphics.Color? = null, val name: String? = null)
+private class PipCell(
+    val label: String, val value: String, val tint: androidx.compose.ui.graphics.Color? = null, val name: String? = null,
+    val labelTint: androidx.compose.ui.graphics.Color? = null,
+)
 
 private fun depTintOrNull(d: Moovit.Departure) =
     if (d.state == Moovit.TimeState.STATIC || d.state == Moovit.TimeState.STATISTICAL) null else depColour(d)
@@ -308,7 +342,10 @@ private fun pipCells(
             " · " + when (l) { 0 -> T("here", "כאן"); 1 -> T("next stop", "התחנה הבאה"); else -> T("$l stops", "$l תחנות") }
         } ?: "")
         // The same minutes as the ride card.
-        out.add(PipCell(label, if (mins < 0) "—" else (if (rough) "~" else "") + until(now + mins * 60L)))
+        out.add(PipCell(
+            label, if (mins < 0) "—" else (if (rough) "~" else "") + until(now + mins * 60L),
+            labelTint = K.live.takeIf { left != null && left <= 1 },   // the next station is yours
+        ))
     }
 
     // Next boarding after this step (or after the Start/Walk that leads to it)
