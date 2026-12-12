@@ -95,7 +95,7 @@ internal fun logLive(journey: uk.noammm.kav.ActiveJourney, now: Long) {
             "veh" to a.vehicleId, "src" to a.locSource, "vs" to a.vehicleStatus, "lat" to a.lat, "lon" to a.lon,
             "sampleAge" to if (a.sampleUtc > 0) now - a.sampleUtc else null,
             "stopIdx" to a.stopIndex, "next" to a.nextStopIndex, "pct" to a.toNextPct,
-            "sched" to a.staticUtc, "rt" to a.rtUtc, "start" to a.tripStartUtc, "cert" to a.certainty, "status" to a.status,
+            "sched" to a.staticUtc, "rt" to a.rtUtc, "behind" to a.timeBehind, "start" to a.tripStartUtc, "cert" to a.certainty, "status" to a.status,
             "state" to st?.state?.name, "shown" to (uk.noammm.kav.Beta.shipped(FLAG_BUS_STATUS) && st != null),
             "raw" to Moovit.rawArrivals[a.key],
         )

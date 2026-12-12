@@ -662,6 +662,12 @@ internal fun StepCard(
                 trailing = if (minLeft < 0) "—" else (if (rough) "~" else "") + T("$minLeft min", "$minLeft דק׳"),
             ) {
                 LineRow(ride, r)
+                // Why the minutes carry a "~": Moovit has stopped timing this bus (it left its route).
+                if (active && rideTimeStale(ride, fix, now, r)) {
+                    Spacer(Modifier.height(K.gap1))
+                    Text(T("No live time for this bus right now · estimated", "אין כרגע זמן חי לאוטובוס הזה · הזמן משוער"),
+                        fontSize = 12.sp, color = K.problem)
+                }
                 Spacer(Modifier.height(K.gap2))
                 StopLine(alight?.name ?: T("your stop", "התחנה שלכם"), alight?.code, legMode(ride, r), stopId = ride.toStop)
                 if (stops.size > 1) {

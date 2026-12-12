@@ -171,15 +171,26 @@ object Moovit {
          * its last record for a while (it most likely still comes; it just stopped reporting).
          */
         val lostAt: Long = 0,
+        /** The bus report (utc s) Moovit's live time was worked out from; normally the latest one. */
+        val predictedUtc: Long = 0,
     ) {
         val key get() = ArrivalKey(stopId, tripId)
+        /**
+         * Moovit stops predicting for a bus that leaves its route (status 2) and keeps sending the time
+         * it had before, until it places the bus on the route again. Seconds its live time is behind
+         * the bus by; 0 for a bus on its route. (The 63 on 13 Dec: off for 14 min, its time 9 min wrong.)
+         */
+        val timeBehind get() =
+            if (vehicleStatus == 2 && predictedUtc > 0 && sampleUtc > predictedUtc) sampleUtc - predictedUtc else 0L
+        /** That live time is too old to show as live: a short swerve off the route doesn't change it much. */
+        val staleTime get() = timeBehind > 120
         /** The same record with the bus put at another point (an estimate of where it is now). */
         fun movedTo(lat: Double, lon: Double) = copyWith(lat = lat, lon = lon)
         fun markedLost(at: Long) = copyWith(lostAt = at)
         private fun copyWith(lat: Double = this.lat, lon: Double = this.lon, lostAt: Long = this.lostAt) = Arrival(
             stopId, lineId, tripId, staticUtc, rtUtc, statisticalUtc, status, certainty, traffic, frequency,
             rtDropped, tracked, lat, lon, vehicleId, sampleUtc, vehicleStatus, nextStopIndex, stopIndex,
-            patternStops, tripShapeId, patternId, platform, locSource, toNextPct, fromStartSec, lostAt,
+            patternStops, tripShapeId, patternId, platform, locSource, toNextPct, fromStartSec, lostAt, predictedUtc,
         )
         /**
          * Moovit puts every timetabled trip that hasn't started on the map at its first stop, with a
@@ -326,6 +337,7 @@ object Moovit {
                         locSource = (v?.get(6) as? Int) ?: 0,
                         toNextPct = (prog?.get(2) as? Int) ?: -1,
                         fromStartSec = (am[10] as? Int) ?: -1,
+                        predictedUtc = (((am[14] as? Map<Int, Any?>)?.get(1) as? Long) ?: 0L) / 1000,
                     )
                 }
             }
