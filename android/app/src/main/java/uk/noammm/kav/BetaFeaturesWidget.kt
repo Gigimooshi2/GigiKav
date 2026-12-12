@@ -168,29 +168,33 @@ class BetaFeaturesWidget : AppWidgetProvider() {
             )
 
             fun name(o: JSONObject) = o.optJSONObject("name")?.let { n -> n.optString(if (he) "he" else "en").ifBlank { n.optString("en") } }.orEmpty()
-            fun sub(o: JSONObject): String {
+            // The beta build it came in ("152"), or the first and latest for a feature made over several ("149–157").
+            fun tag(o: JSONObject): String {
                 val since = o.optInt("since", 0)
-                val where = if (o.optString("kind") == "switch") T("in prod's code, switched off there", "קיים בגרסה הרגילה, כבוי שם")
-                    else T("only in the beta build", "רק בבניית הבטא")
-                val from = if (since > 0) T("beta $since · ", "בטא $since · ") else ""
-                // Listed for a newer beta than this phone runs: it's not on this phone yet.
-                val later = if (since > 0 && mine in 1 until since) T(" · update to get it", " · עדכנו כדי לקבל") else ""
-                return from + where + later
+                val until = o.optInt("until", 0)
+                return when {
+                    since <= 0 -> ""
+                    until > since -> "$since–$until"
+                    else -> "$since"
+                }
             }
+            // Some of it came in a newer beta than this phone runs: the tag turns amber (update to get it).
+            fun newer(o: JSONObject) = mine > 0 && maxOf(o.optInt("since", 0), o.optInt("until", 0)) > mine
             val rows = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val list = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
                 rows.forEachIndexed { i, o ->
                     list.addItem(i.toLong(), RemoteViews(ctx.packageName, R.layout.widget_feature_row).apply {
                         setTextViewText(R.id.feature_name, name(o))
-                        setTextViewText(R.id.feature_sub, sub(o))
+                        setTextViewText(R.id.feature_sub, tag(o))
+                        setTextColor(R.id.feature_sub, if (newer(o)) 0xFFF5C24C.toInt() else 0x99FFFFFF.toInt())
                     })
                 }
                 v.setRemoteAdapter(R.id.features_list, list.build())
                 v.setViewVisibility(R.id.features_list, View.VISIBLE)
                 v.setViewVisibility(R.id.features_text, View.GONE)
             } else {
-                v.setTextViewText(R.id.features_text, rows.joinToString("\n") { o -> "• " + name(o) + (o.optInt("since", 0).takeIf { it > 0 }?.let { " ($it)" } ?: "") })
+                v.setTextViewText(R.id.features_text, rows.joinToString("\n") { o -> "• " + name(o) + tag(o).let { if (it.isEmpty()) "" else "  $it" } })
                 v.setViewVisibility(R.id.features_list, View.GONE)
                 v.setViewVisibility(R.id.features_text, View.VISIBLE)
             }

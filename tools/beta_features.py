@@ -7,15 +7,20 @@ Run by the build on every beta build (.github/workflows/build.yml), from a full 
 origin/main fetched. Nothing here is kept by hand except the readable names in
 beta/feature_names.json:
 
-  - "code": changes on the beta branch that main doesn't have (git log origin/main..HEAD), by their
-    commit title. They leave the list when the beta is merged to main.
+  - "code": changes on the beta branch that main doesn't have (git log origin/main..HEAD). Each
+    belongs to a feature: the "Feature: <name>" trailer of its commit message, else the name given
+    for its id in feature_names.json, else its title cut down to a few words. Commits of one feature
+    are one row. They leave the list when the beta is merged to main.
   - "switch": features whose code is in main too but only run on the beta channel: a Kav Beta switch
     used as Beta.flag(...) in main's code, or a beta-channel-only file. They leave the list when main
     ships them (Beta.shipped, or no switch at all).
 
+Rows are short on purpose (2-4 words): the widget shows one feature per line.
+
 "since" is the first published beta build that contains the change: the earliest beta-2.0.N release
 whose commit has it as an ancestor (releases.json is GitHub's release list); a change newer than
-every release gets --this-beta, the build that is running.
+every release gets --this-beta, the build that is running. A feature made of several commits has
+"since" (its first beta) and "until" (its latest).
 """
 import argparse, datetime, json, re, subprocess, sys
 
@@ -50,13 +55,31 @@ def main():
                 return n
         return a.this_beta or None
 
+    def short(title):
+        """A commit title with no name given: 'Kav Beta: Walking popup: the bus...' -> 'Walking popup'."""
+        t = re.sub(r"^(Kav Beta|Beta)\s*:\s*", "", title)
+        t = re.split(r"\s*[:(]|\s+-\s+", t)[0].strip()
+        return " ".join(t.split()[:4]) or title
+
     items = []
-    # 1. Only on the beta branch.
+    # 1. Only on the beta branch, gathered by feature.
     only_beta = set()
-    for line in git("log", "--no-merges", "--format=%H%x09%s", f"{a.main}..{a.head}", "--", "android", "relay").splitlines():
-        sha, title = line.split("\t", 1)
+    features = {}
+    fmt = "%H%x09%s%x09%(trailers:key=Feature,valueonly,separator=%x2C)"
+    for line in git("log", "--no-merges", f"--format={fmt}", f"{a.main}..{a.head}", "--", "android", "relay").splitlines():
+        sha, title, trailer = (line.split("\t") + ["", ""])[:3]
         only_beta.add(sha)
-        items.append({"kind": "code", "name": {"en": title, "he": title}, "since": since(sha)})
+        name = trailer.split(",")[0].strip() or next((v for k, v in names.get("commits", {}).items() if sha.startswith(k)), "") or short(title)
+        n = since(sha)
+        f = features.setdefault(name, {"kind": "code", "name": {"en": name, "he": names.get("hebrew", {}).get(name, name)}, "betas": []})
+        if n:
+            f["betas"].append(n)
+    for f in features.values():
+        came_in = f.pop("betas")
+        f["since"] = min(came_in) if came_in else None
+        if came_in and max(came_in) != min(came_in):
+            f["until"] = max(came_in)
+        items.append(f)
 
     # 2. In main's code too, but only on for the beta channel.
     def src(ref):
@@ -80,7 +103,7 @@ def main():
         first = git("log", "--reverse", "--diff-filter=A", "--format=%H", a.head, "--", path).split()
         items.append({"kind": "switch", "name": name, "since": since(first[0]) if first else None})
 
-    items.sort(key=lambda i: (-(i["since"] or 0), i["kind"], i["name"]["en"]))
+    items.sort(key=lambda i: (-(i.get("until") or i["since"] or 0), i["kind"], i["name"]["en"]))
     json.dump({
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "prod": prod, "beta": f"beta-2.0.{a.this_beta}" if a.this_beta else (f"beta-2.0.{betas[-1][0]}" if betas else ""),

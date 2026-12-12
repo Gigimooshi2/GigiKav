@@ -1,37 +1,37 @@
 {
-  "_": "Readable names for the 'In beta, not in prod' list (tools/beta_features.py). 'switches' are Kav Beta switches by name; 'files' are things with no switch that only show on the beta channel, found by their source file. Anything not named here still appears, under its switch name. Changes that are only on the beta branch are listed by their commit title and need nothing here.",
+  "_": "Short names for the 'In beta, not in prod' list (tools/beta_features.py): one feature per row, 2-4 words. 'switches' are Kav Beta switches by name; 'files' are things with no switch that only show on the beta channel, found by their source file. A change that is only on the beta branch takes its feature from a 'Feature: <name>' trailer in its commit message (several commits with the same name become one row); 'commits' names the ones made before that convention, by commit id; with neither, the commit title is cut down. 'hebrew' gives a feature name's Hebrew.",
   "switches": {
     "bus_estimate": {
-      "en": "Buses drawn where they are now on the trip map",
-      "he": "אוטובוסים מצוירים היכן שהם עכשיו במפת הנסיעה"
+      "en": "Live bus position",
+      "he": "מיקום האוטובוס עכשיו"
     },
     "route_variants": {
-      "en": "Hidden-routes probe (logging only)",
-      "he": "בדיקת מסלולים נסתרים (רישום בלבד)"
+      "en": "Hidden-routes probe",
+      "he": "בדיקת מסלולים נסתרים"
     },
     "get_off_nearest": {
-      "en": "Get off closest to where you're going",
-      "he": "לרדת הכי קרוב ליעד"
+      "en": "Get off closest",
+      "he": "ירידה הכי קרוב ליעד"
     },
     "bike_to_line": {
-      "en": "Cycle to a line, then ride",
-      "he": "רכיבה לקו ואז נסיעה"
+      "en": "Cycle to a line",
+      "he": "רכיבה לקו"
     },
     "claude_button": {
       "en": "Claude button",
       "he": "כפתור Claude"
     },
     "change_destination": {
-      "en": "Change destination from the bus",
-      "he": "שינוי יעד מתוך האוטובוס"
+      "en": "Change destination from bus",
+      "he": "שינוי יעד מהאוטובוס"
     },
     "warm_mode": {
       "en": "Warm mode",
       "he": "מצב חמים"
     },
     "walk_recal": {
-      "en": "Walk recalculated from where you are",
-      "he": "חישוב ההליכה מחדש מהמקום שבו אתם"
+      "en": "Walk re-planning",
+      "he": "תכנון הליכה מחדש"
     }
   },
   "files": {
@@ -40,8 +40,26 @@
       "he": "ווידג'ט שימוש ב-Places"
     },
     "android/app/src/main/java/uk/noammm/kav/BetaFeaturesWidget.kt": {
-      "en": "This widget (in beta, not in prod)",
-      "he": "הווידג'ט הזה (בבטא ולא בגרסה הרגילה)"
+      "en": "Beta features widget",
+      "he": "ווידג'ט תכונות הבטא"
     }
+  },
+  "commits": {
+    "a3fa909": "Floating window",
+    "ed17bb9": "Floating window",
+    "4b3b06a": "Floating window",
+    "b51adaa": "Floating window",
+    "c5be4f9": "Floating window",
+    "656aff7": "Floating window",
+    "ae781cd": "Warm mode",
+    "a472ca6": "Walk re-planning",
+    "ab2939e": "Beta features widget",
+    "4f54b92": "Beta features widget"
+  },
+  "hebrew": {
+    "Floating window": "החלון הצף",
+    "Warm mode": "מצב חמים",
+    "Walk re-planning": "תכנון הליכה מחדש",
+    "Beta features widget": "ווידג'ט תכונות הבטא"
   }
 }

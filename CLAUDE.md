@@ -37,6 +37,9 @@ No ads, no account, no tracking. Hebrew and English, right-to-left in Hebrew.
   Log what an experiment needs judging with `Beta.log("event", "key" to value)`.
 - Comments say why, in plain words; match the surrounding style. Keep changes small.
 - Never commit secrets: API keys, the beta's ntfy topic, anything from a user's report.
+- End a commit that changes the app with a `Feature: <name>` trailer: the feature it belongs to, in
+  2-4 words ("Floating window", "Warm mode"), reusing an existing name when it's more work on the same
+  thing. The beta's "In beta, not in prod" widget lists one row per name.
 
 ## Build
 
