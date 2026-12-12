@@ -36,8 +36,9 @@ import java.util.concurrent.TimeUnit
  *
  * The list isn't kept by hand. Every beta build works it out from the code (tools/beta_features.py:
  * the changes main doesn't have, and the features main has but only runs on the beta channel) and
- * publishes it as a file on the repo's "features-in-beta" release; this widget reads that file every
- * hour and on a tap. So it follows each new beta, and each merge to prod, by itself.
+ * publishes it as a file on the repo's "features-in-beta" release, and writes it into the APK it builds;
+ * this widget shows the one it came with and reads the published one every hour and on a tap. So it
+ * always has a list, and follows each new beta, and each merge to prod, by itself.
  * In the widget list only while the beta channel is on.
  */
 class BetaFeaturesWidget : AppWidgetProvider() {
@@ -84,18 +85,48 @@ class BetaFeaturesWidget : AppWidgetProvider() {
 
         suspend fun fetch(ctx: Context): Boolean = withContext(Dispatchers.IO) {
             val ok = runCatching {
-                val c = (URL(URL_LIST).openConnection() as HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
-                if (c.responseCode != 200) throw RuntimeException("HTTP ${c.responseCode}")
-                val text = c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
+                val text = download(URL_LIST)
                 JSONObject(text).getJSONArray("items")   // well-formed, or it throws
                 store(ctx).edit().putString("list", text).putLong("at", System.currentTimeMillis()).remove("error").apply()
             }.onFailure {
-                store(ctx).edit().putString("error", "${it.javaClass.simpleName}: ${it.message}").apply()
+                store(ctx).edit().putString("error", "${it.javaClass.simpleName}: ${it.message}".take(80)).apply()
                 Beta.log("features_widget", "ok" to false, "why" to "${it.javaClass.simpleName}: ${it.message}")
             }.isSuccess
             render(ctx)
             ok
         }
+
+        /**
+         * GitHub answers a release file with a redirect to its storage host. Followed by hand, with a
+         * name for ourselves, exactly as the updater downloads the APK from the same place
+         * (data/Updates.kt): that path is known to work on the phones Kav runs on.
+         */
+        internal fun download(url: String): String {
+            var at = url
+            for (hop in 0..5) {
+                val c = (URL(at).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 10_000; readTimeout = 15_000
+                    setRequestProperty("User-Agent", "Kav")
+                    setRequestProperty("Accept", "application/octet-stream, application/json")
+                }
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val next = c.getHeaderField("Location") ?: throw RuntimeException("HTTP $code without a location")
+                    c.disconnect()
+                    at = URL(URL(at), next).toString()
+                    continue
+                }
+                if (code != 200) throw RuntimeException("HTTP $code from ${URL(at).host}")
+                return c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
+            }
+            throw RuntimeException("too many redirects")
+        }
+
+        /** The list this build was made with (the beta build writes it into the APK), so there's always one to show. */
+        private fun bundled(ctx: Context): JSONObject? = runCatching {
+            JSONObject(ctx.assets.open("beta-features.json").use { String(it.readBytes(), Charsets.UTF_8) })
+        }.getOrNull()
 
         /** The beta build number this phone runs ("2.0-beta.154" -> 154), 0 when it can't be told. */
         private fun installed(): Int = BuildConfig.VERSION_NAME.substringAfterLast('.').toIntOrNull() ?: 0
@@ -107,8 +138,13 @@ class BetaFeaturesWidget : AppWidgetProvider() {
             val p = store(ctx)
             val hm = SimpleDateFormat("HH:mm", Locale.US)
             val v = RemoteViews(ctx.packageName, R.layout.widget_features)
-            val d = p.getString("list", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val failed = p.getString("error", null) != null
+            val fetched = p.getString("list", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val built = bundled(ctx)
+            // The newer of the two: what was last fetched, or what this build came with (after an update).
+            val d = listOfNotNull(fetched, built).maxByOrNull { it.optString("generated") }
+            val fromBuild = d != null && d === built
+            val error = p.getString("error", null)
+            val failed = error != null
             val items = d?.optJSONArray("items")
             val mine = installed()
             val he = T.rtl
@@ -120,12 +156,14 @@ class BetaFeaturesWidget : AppWidgetProvider() {
             )
             v.setTextViewText(
                 R.id.features_sub,
-                if (d == null) (if (failed) T("Couldn't get the list · tap to retry", "לא הצלחנו לקבל את הרשימה · הקישו לניסיון נוסף") else T("Loading…", "טוען…"))
+                // A failure says why, so it can be fixed from a screenshot.
+                if (d == null) (if (failed) T("Couldn't get the list ($error) · tap to retry", "לא הצלחנו לקבל את הרשימה ($error) · הקישו לניסיון נוסף") else T("Loading…", "טוען…"))
                 else listOfNotNull(
                     d.optString("prod").takeIf { it.isNotBlank() }?.let { T("prod $it", "רגילה $it") },
                     d.optString("beta").removePrefix("beta-").takeIf { it.isNotBlank() }?.let { T("beta $it", "בטא $it") },
-                    T("checked ${hm.format(Date(p.getLong("at", 0L)))}", "נבדק ב-${hm.format(Date(p.getLong("at", 0L)))}") +
-                        if (failed) T(" (couldn't refresh)", " (הרענון נכשל)") else "",
+                    (if (fromBuild) T("as of this build", "נכון לבנייה הזו")
+                    else T("checked ${hm.format(Date(p.getLong("at", 0L)))}", "נבדק ב-${hm.format(Date(p.getLong("at", 0L)))}")) +
+                        if (failed) T(" · couldn't refresh ($error)", " · הרענון נכשל ($error)") else "",
                 ).joinToString(" · "),
             )
 

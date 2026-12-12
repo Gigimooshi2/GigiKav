@@ -2,6 +2,10 @@
 .cache/
 android/app/src/main/assets/*.kav*
 
+# Written by the beta build (tools/beta_features.py): the list Kav Beta's features widget shows
+android/app/src/main/assets/beta-features.json
+features/
+
 # Build output
 build/
 .gradle/

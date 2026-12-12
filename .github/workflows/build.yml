@@ -49,6 +49,24 @@ jobs:
           ls -l android/app/src/main/assets/il.kav
           test -s android/app/src/main/assets/il.kav
 
+      # Kav Beta's "In beta, not in prod" widget shows this list. It's worked out from the code on every
+      # beta build (tools/beta_features.py), before the APK is built so a copy goes inside it (the
+      # widget then always has one), and published after on its own release, whose tag mustn't start
+      # with "beta-" (how Kav finds beta builds). Never fails the build.
+      - name: List what's in beta and not in prod
+        if: startsWith(github.ref, 'refs/heads/beta/')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --quiet --unshallow origin || git fetch --quiet origin
+          git fetch --quiet origin main:refs/remotes/origin/main
+          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq '.[]' | jq -s '.' > "$RUNNER_TEMP/releases.json"
+          mkdir -p features
+          python3 tools/beta_features.py --releases "$RUNNER_TEMP/releases.json" --this-beta ${{ github.run_number }} > features/beta-features.json
+          jq -r '"prod \(.prod), \(.beta): \(.items | length) beta-only"' features/beta-features.json
+          mkdir -p android/app/src/main/assets
+          cp features/beta-features.json android/app/src/main/assets/beta-features.json
       - name: Build release APK
         working-directory: android
         shell: bash
@@ -86,21 +104,6 @@ jobs:
           files: out/*.apk
           prerelease: true
           make_latest: false
-      # Kav Beta's "In beta, not in prod" widget reads this list. It's worked out from the code on every
-      # beta build (tools/beta_features.py) and kept on its own release; the tag mustn't start with
-      # "beta-", which is how Kav finds beta builds. Never fails the build.
-      - name: List what's in beta and not in prod
-        if: startsWith(github.ref, 'refs/heads/beta/')
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch --quiet --unshallow origin || git fetch --quiet origin
-          git fetch --quiet origin main:refs/remotes/origin/main
-          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq '.[]' | jq -s '.' > "$RUNNER_TEMP/releases.json"
-          mkdir -p features
-          python3 tools/beta_features.py --releases "$RUNNER_TEMP/releases.json" --this-beta ${{ github.run_number }} > features/beta-features.json
-          jq -r '"prod \(.prod), \(.beta): \(.items | length) beta-only"' features/beta-features.json
       - if: startsWith(github.ref, 'refs/heads/beta/')
         continue-on-error: true
         uses: softprops/action-gh-release@v2
