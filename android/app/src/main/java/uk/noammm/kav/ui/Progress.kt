@@ -355,16 +355,26 @@ internal fun rideEta(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?
     // On the bus per GPS but no bus of the line near you: the planned trip's prediction is about
     // a different bus, so it's skipped and your GPS position is used instead.
     val atStop = myBus(ride, fix, now, r)
-    atStop?.rtUtc?.takeIf { it > 0 && !atStop.rtDropped && it >= now - 60 }?.let { return it }
+    // A bus Moovit lost off its route: its time is from before it left (see Arrival.timeBehind), so
+    // it isn't taken as it is.
+    val stale = atStop?.staleTime == true
+    if (!stale) atStop?.rtUtc?.takeIf { it > 0 && !atStop.rtDropped && it >= now - 60 }?.let { return it }
     val len = pathLength(ride.shape)
     if (len <= 0 || ride.arr <= ride.dep) return null
     fun from(lat: Double, lon: Double) =
         now + ((1.0 - (alongPath(lat, lon, ride.shape) / len).coerceIn(0.0, 1.0)) * (ride.arr - ride.dep)).toLong()
     atStop?.takeIf { it.realBus && it.vehicleStatus != 2 && distanceToPath(it.lat, it.lon, ride.shape) < 80 }
         ?.let { return from(it.lat, it.lon) }
-    val f = fix?.takeIf { it.isFresh(now) && it.aboard(ride.shape) } ?: return null
-    return from(f.lat, f.lon)
+    fix?.takeIf { it.isFresh(now) && it.aboard(ride.shape) }?.let { return from(it.lat, it.lon) }
+    // Off the route right now, so there's no telling how far along it is: Moovit's old time, later by
+    // as long as the bus has been off the route (it didn't get closer to your stop meanwhile).
+    if (stale && atStop.rtUtc > 0) return maxOf(now, atStop.rtUtc + atStop.timeBehind)
+    return null
 }
+
+/** The ride's time is Kav's guess because Moovit lost your bus off its route (shown with "~" and a note). */
+internal fun rideTimeStale(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?): Boolean =
+    myBus(ride, fix, now, r)?.staleTime == true
 
 /**
  * Final arrival, nudged by what's known live: on a bus, the GPS-estimated get-off time; before
@@ -460,10 +470,10 @@ internal fun stopsLeft(ride: Moovit.Leg, names: Map<Int, Moovit.StopInfo>, r: Mo
 
 /**
  * Minutes left on [ride] for the ride card and the floating window alike: (minutes, or -1 when
- * unknown) and whether it's only the timetable's word (shown with "~").
+ * unknown) and whether it's only the timetable's word or Kav's guess (shown with "~").
  */
 internal fun rideMinsLeft(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?): Pair<Int, Boolean> {
-    rideEta(ride, fix, now, r)?.let { return minsUp(it, now).toInt() to false }
+    rideEta(ride, fix, now, r)?.let { return minsUp(it, now).toInt() to rideTimeStale(ride, fix, now, r) }
     return when {
         now >= ride.arr -> -1            // the timetable says you're already there: don't claim "0 min"
         now >= ride.dep -> minsUp(ride.arr, now).toInt()
