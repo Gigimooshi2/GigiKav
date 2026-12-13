@@ -79,6 +79,16 @@ class PlacesUsageWidget : AppWidgetProvider() {
             )
         }
 
+        @Volatile private var inAppAt = 0L
+
+        /** From the open app, where the network is surely there (see BetaFeaturesWidget.refreshInApp); at most every 10 minutes. */
+        suspend fun refreshInApp(ctx: Context) {
+            val now = System.currentTimeMillis()
+            if (!Beta.on || now - inAppAt < 10 * 60_000L || ids(ctx).isEmpty()) return
+            inAppAt = now
+            fetch(ctx)
+        }
+
         /** Asks the relay and keeps the answer; false when it couldn't. */
         suspend fun fetch(ctx: Context): Boolean = withContext(Dispatchers.IO) {
             val ok = runCatching {

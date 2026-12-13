@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A section's heading in the features widget: "Recommended for prod · 3", "Still in beta · 9". -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/feature_head"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:maxLines="1"
+    android:paddingTop="8dp"
+    android:paddingBottom="2dp"
+    android:textColor="#99FFFFFF"
+    android:textSize="11sp"
+    android:textStyle="bold" />

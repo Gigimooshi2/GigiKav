@@ -1,5 +1,5 @@
 {
-  "_": "Short names for the 'In beta, not in prod' list (tools/beta_features.py): one feature per row, 2-4 words. 'switches' are Kav Beta switches by name; 'files' are things with no switch that only show on the beta channel, found by their source file. A change that is only on the beta branch takes its feature from a 'Feature: <name>' trailer in its commit message (several commits with the same name become one row); 'commits' names the ones made before that convention, by commit id; with neither, the commit title is cut down. 'hebrew' gives a feature name's Hebrew.",
+  "_": "Short names for the 'In beta, not in prod' list (tools/beta_features.py): one feature per row, 2-4 words. 'switches' are Kav Beta switches by name; 'files' are things with no switch that only show on the beta channel, found by their source file. A change that is only on the beta branch takes its feature from a 'Feature: <name>' trailer in its commit message (several commits with the same name become one row); 'commits' names the ones made before that convention, by commit id; with neither, the commit title is cut down. 'hebrew' gives a feature name's Hebrew. 'recommended' is the one judgement here: the features (by English name) recommended for prod, each with the evidence in a few words; the widget shows them as its first section and everything else as 'Still in beta'. Take a name out when it ships or stops being true.",
   "switches": {
     "bus_estimate": {
       "en": "Live bus position",
@@ -62,5 +62,10 @@
     "Walk re-planning": "תכנון הליכה מחדש",
     "Beta features widget": "ווידג'ט תכונות הבטא",
     "Ride time": "זמן הנסיעה"
+  },
+  "recommended": {
+    "Live bus position": "Measured on 2,543 bus reports over 10 days: median error 120 m down to 75 m.",
+    "Floating window": "Fixes for the landscape and tucked-away popup; used on trips since beta 157 with no new report.",
+    "Ride time": "Stops a stale time from an off-route bus showing as live; replayed on the real ride and unit-tested."
   }
 }

@@ -4,8 +4,8 @@
     python3 tools/beta_features.py --releases releases.json --this-beta 155 > features.json
 
 Run by the build on every beta build (.github/workflows/build.yml), from a full clone with
-origin/main fetched. Nothing here is kept by hand except the readable names in
-beta/feature_names.json:
+origin/main fetched. Nothing here is kept by hand except, in beta/feature_names.json, the readable
+names and which features are recommended for prod ("ready": the widget lists those first):
 
   - "code": changes on the beta branch that main doesn't have (git log origin/main..HEAD). Each
     belongs to a feature: the "Feature: <name>" trailer of its commit message, else the name given
@@ -103,6 +103,11 @@ def main():
         first = git("log", "--reverse", "--diff-filter=A", "--format=%H", a.head, "--", path).split()
         items.append({"kind": "switch", "name": name, "since": since(first[0]) if first else None})
 
+    # The one judgement in the list: which of these are recommended for prod (the widget's first
+    # section). Kept by hand in feature_names.json, by name; anything new starts as "still in beta".
+    ready = names.get("recommended", {})
+    for i in items:
+        i["ready"] = i["name"]["en"] in ready
     items.sort(key=lambda i: (-(i.get("until") or i["since"] or 0), i["kind"], i["name"]["en"]))
     json.dump({
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

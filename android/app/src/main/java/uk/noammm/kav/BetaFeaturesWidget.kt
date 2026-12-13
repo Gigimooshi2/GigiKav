@@ -8,15 +8,18 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Network
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -37,13 +40,16 @@ import java.util.concurrent.TimeUnit
  * The list isn't kept by hand. Every beta build works it out from the code (tools/beta_features.py:
  * the changes main doesn't have, and the features main has but only runs on the beta channel) and
  * publishes it as a file on the repo's "features-in-beta" release, and writes it into the APK it builds;
- * this widget shows the one it came with and reads the published one every hour and on a tap. So it
- * always has a list, and follows each new beta, and each merge to prod, by itself.
+ * this widget shows the one it came with and reads the published one whenever Kav is opened, every
+ * hour and on a tap. So it always has a list, and follows each new beta, and each merge to prod, by itself.
+ *
+ * Two sections: the features recommended for prod first (the list's "ready", the one thing in it
+ * decided by hand, in beta/feature_names.json), then the ones still in beta.
  * In the widget list only while the beta channel is on.
  */
 class BetaFeaturesWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        render(ctx); schedule(ctx); refreshNow(ctx)
+        render(ctx); schedule(ctx); refreshNow(ctx, quiet = true)
     }
 
     override fun onDisabled(ctx: Context) {
@@ -75,22 +81,54 @@ class BetaFeaturesWidget : AppWidgetProvider() {
             )
         }
 
-        fun refreshNow(ctx: Context) {
+        /** [quiet]: not asked for by a tap, so a failure isn't put on the widget (see fetch). */
+        fun refreshNow(ctx: Context, quiet: Boolean = false) {
             if (ids(ctx).isEmpty()) return
-            WorkManager.getInstance(ctx).enqueueUniqueWork(
-                "$WORK-now", ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<BetaFeaturesWorker>().setConstraints(net).build(),
-            )
+            val work = OneTimeWorkRequestBuilder<BetaFeaturesWorker>().setConstraints(net)
+                .setInputData(Data.Builder().putBoolean("quiet", quiet).build())
+            // A tap is the owner asking: run it as an urgent job, which the phone lets onto the
+            // network more readily than ordinary background work. (Before Android 12 that needs a
+            // notification, so there it stays an ordinary job.)
+            if (!quiet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                work.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            WorkManager.getInstance(ctx).enqueueUniqueWork("$WORK-now", ExistingWorkPolicy.REPLACE, work.build())
         }
 
-        suspend fun fetch(ctx: Context): Boolean = withContext(Dispatchers.IO) {
+        @Volatile private var inAppAt = 0L
+
+        /**
+         * From the open app (MainActivity calls this every minute): the one place a refresh surely has
+         * the network. In the background this phone gives Kav none at all; every hourly refresh died
+         * with "unknown host" while the phone was online (12-13 Dec 2026). At most every 10 minutes.
+         */
+        suspend fun refreshInApp(ctx: Context) {
+            val now = System.currentTimeMillis()
+            if (!Beta.on || now - inAppAt < 10 * 60_000L || ids(ctx).isEmpty()) return
+            inAppAt = now
+            // The first seconds after the app starts can still be without network: a couple of tries.
+            for (attempt in 0..2) {
+                if (fetch(ctx, quiet = attempt < 2)) return
+                kotlinx.coroutines.delay(3000)
+            }
+        }
+
+        /**
+         * [quiet]: a background refresh. When it fails the list in hand stays as it is and the widget
+         * doesn't call it a failure: the phone holding back background data isn't news, and the list
+         * only changes with a new beta (which brings its own) or a merge to prod. It's still logged.
+         */
+        suspend fun fetch(ctx: Context, quiet: Boolean = false, via: Network? = null): Boolean = withContext(Dispatchers.IO) {
             val ok = runCatching {
-                val text = download(URL_LIST)
+                val text = download(URL_LIST, via)
                 JSONObject(text).getJSONArray("items")   // well-formed, or it throws
                 store(ctx).edit().putString("list", text).putLong("at", System.currentTimeMillis()).remove("error").apply()
             }.onFailure {
-                store(ctx).edit().putString("error", "${it.javaClass.simpleName}: ${it.message}".take(80)).apply()
-                Beta.log("features_widget", "ok" to false, "why" to "${it.javaClass.simpleName}: ${it.message}")
+                if (!quiet) store(ctx).edit().putString("error", "${it.javaClass.simpleName}: ${it.message}".take(80)).apply()
+                val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                Beta.log(
+                    "features_widget", "ok" to false, "why" to "${it.javaClass.simpleName}: ${it.message}",
+                    "quiet" to quiet, "net" to (cm?.activeNetwork != null), "jobNet" to (via != null),
+                )
             }.isSuccess
             render(ctx)
             ok
@@ -101,10 +139,11 @@ class BetaFeaturesWidget : AppWidgetProvider() {
          * name for ourselves, exactly as the updater downloads the APK from the same place
          * (data/Updates.kt): that path is known to work on the phones Kav runs on.
          */
-        internal fun download(url: String): String {
+        internal fun download(url: String, via: Network? = null): String {
             var at = url
             for (hop in 0..5) {
-                val c = (URL(at).openConnection() as HttpURLConnection).apply {
+                // A background job is handed the network it may use; going through it is the way that's allowed.
+                val c = ((via?.openConnection(URL(at)) ?: URL(at).openConnection()) as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 10_000; readTimeout = 15_000
                     setRequestProperty("User-Agent", "Kav")
@@ -181,20 +220,46 @@ class BetaFeaturesWidget : AppWidgetProvider() {
             // Some of it came in a newer beta than this phone runs: the tag turns amber (update to get it).
             fun newer(o: JSONObject) = mine > 0 && maxOf(o.optInt("since", 0), o.optInt("until", 0)) > mine
             val rows = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
+            // Two sections: recommended for prod, then the rest. A list made before the split has no
+            // "ready" marks and is shown as it was, in one piece.
+            val split = rows.any { it.has("ready") }
+            val ready = rows.filter { it.optBoolean("ready") }
+            val sections: List<Pair<String?, List<JSONObject>>> =
+                if (!split) listOf(null to rows)
+                else listOf(
+                    T("Recommended for prod · ${ready.size}", "מומלץ לגרסה הרגילה · ${ready.size}") to ready,
+                    (rows - ready.toSet()).let { T("Still in beta · ${it.size}", "נשאר בבטא · ${it.size}") to it },
+                )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val list = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(1)
-                rows.forEachIndexed { i, o ->
-                    list.addItem(i.toLong(), RemoteViews(ctx.packageName, R.layout.widget_feature_row).apply {
-                        setTextViewText(R.id.feature_name, name(o))
-                        setTextViewText(R.id.feature_sub, tag(o))
-                        setTextColor(R.id.feature_sub, if (newer(o)) 0xFFF5C24C.toInt() else 0x99FFFFFF.toInt())
+                val list = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(2)
+                var id = 0L
+                sections.forEachIndexed { n, (head, part) ->
+                    if (head != null) list.addItem(id++, RemoteViews(ctx.packageName, R.layout.widget_feature_head).apply {
+                        setTextViewText(R.id.feature_head, head)
+                        // The recommended section's heading in the "live" green; the other dim.
+                        setTextColor(R.id.feature_head, if (n == 0) 0xFF5BD68A.toInt() else 0x99FFFFFF.toInt())
                     })
+                    if (head != null && part.isEmpty()) list.addItem(id++, RemoteViews(ctx.packageName, R.layout.widget_feature_row).apply {
+                        setTextViewText(R.id.feature_name, T("Nothing right now", "אין כרגע"))
+                        setTextColor(R.id.feature_name, 0x99FFFFFF.toInt())
+                        setTextViewText(R.id.feature_sub, "")
+                    })
+                    part.forEach { o ->
+                        list.addItem(id++, RemoteViews(ctx.packageName, R.layout.widget_feature_row).apply {
+                            setTextViewText(R.id.feature_name, name(o))
+                            setTextColor(R.id.feature_name, 0xFFFFFFFF.toInt())
+                            setTextViewText(R.id.feature_sub, tag(o))
+                            setTextColor(R.id.feature_sub, if (newer(o)) 0xFFF5C24C.toInt() else 0x99FFFFFF.toInt())
+                        })
+                    }
                 }
                 v.setRemoteAdapter(R.id.features_list, list.build())
                 v.setViewVisibility(R.id.features_list, View.VISIBLE)
                 v.setViewVisibility(R.id.features_text, View.GONE)
             } else {
-                v.setTextViewText(R.id.features_text, rows.joinToString("\n") { o -> "• " + name(o) + tag(o).let { if (it.isEmpty()) "" else "  $it" } })
+                v.setTextViewText(R.id.features_text, sections.joinToString("\n") { (head, part) ->
+                    (listOfNotNull(head) + part.map { o -> "• " + name(o) + tag(o).let { if (it.isEmpty()) "" else "  $it" } }).joinToString("\n")
+                })
                 v.setViewVisibility(R.id.features_list, View.GONE)
                 v.setViewVisibility(R.id.features_text, View.VISIBLE)
             }
@@ -216,6 +281,10 @@ class BetaFeaturesRefresh : BroadcastReceiver() {
 }
 
 class BetaFeaturesWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result =
-        if (BetaFeaturesWidget.fetch(applicationContext) || runAttemptCount >= 3) Result.success() else Result.retry()
+    override suspend fun doWork(): Result {
+        // The hourly run carries no word either way: it's a background one.
+        val quiet = inputData.getBoolean("quiet", true)
+        val via = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) network else null
+        return if (BetaFeaturesWidget.fetch(applicationContext, quiet, via) || runAttemptCount >= 3) Result.success() else Result.retry()
+    }
 }

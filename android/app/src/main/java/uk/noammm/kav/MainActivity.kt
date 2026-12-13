@@ -180,6 +180,9 @@ class MainActivity : ComponentActivity() {
                 for (id in TripWidget.liveIds(this@MainActivity)) runCatching { TripWidgetWorker.run(this@MainActivity, id) }
                 for (id in StationWidget.liveIds(this@MainActivity)) runCatching { StationWidgetWorker.run(this@MainActivity, id) }
                 for (id in LiveWidgets.liveIds(this@MainActivity)) runCatching { LiveWidgetWorker.run(this@MainActivity, id) }
+                // Kav Beta's two lists: fetched from here too, since their own hourly refresh runs in the background.
+                runCatching { PlacesUsageWidget.refreshInApp(applicationContext) }
+                runCatching { BetaFeaturesWidget.refreshInApp(applicationContext) }
                 kotlinx.coroutines.delay(60_000)
             }
         }
