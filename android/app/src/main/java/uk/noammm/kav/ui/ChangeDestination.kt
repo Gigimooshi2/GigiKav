@@ -1,10 +1,5 @@
 package uk.noammm.kav.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,12 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,32 +66,26 @@ internal object ChangeDestination {
     }
 }
 
-/** The ride card's "Change destination" button. Kav Beta only. */
+/** The ride card's "Change destination" button (shown by RideActions). Kav Beta only. */
 @Composable
-internal fun ChangeDestinationButton(j: ActiveJourney, steps: List<Step>, index: Int, fix: Fix?) {
+internal fun ChangeDestinationButton(j: ActiveJourney, steps: List<Step>, index: Int, fix: Fix?, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    Text(
-        if (busy) T("Finding where the bus is…", "מאתרים את האוטובוס…") else T("Change destination", "שינוי יעד"),
-        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = K.text,
-        modifier = Modifier.padding(top = K.gap2).clip(RoundedCornerShape(999.dp)).background(K.surface4)
-            .clickable(role = Role.Button) {
-                if (busy) return@clickable
-                busy = true
-                scope.launch {
-                    val from = try { ChangeDestination.fromBus(j, steps, index, fix, System.currentTimeMillis() / 1000) }
-                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Exception) { android.util.Log.w("KavChangeDest", "fromBus failed", e); null }
-                    busy = false
-                    uk.noammm.kav.Beta.log("change_dest", "found" to (from != null), "line" to from?.line, "at" to from?.at)
-                    if (from != null) ChangeDestination.request = from
-                    else android.widget.Toast.makeText(
-                        ctx, T("You're almost at your stop. Search from there once you're off.", "כמעט הגעתם לתחנה. חפשו משם אחרי שתרדו."),
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
+    RideActionButton(if (busy) T("Finding the bus…", "מאתרים את האוטובוס…") else T("Change destination", "שינוי יעד"), modifier) {
+        if (busy) return@RideActionButton
+        busy = true
+        scope.launch {
+            val from = try { ChangeDestination.fromBus(j, steps, index, fix, System.currentTimeMillis() / 1000) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { android.util.Log.w("KavChangeDest", "fromBus failed", e); null }
+            busy = false
+            uk.noammm.kav.Beta.log("change_dest", "found" to (from != null), "line" to from?.line, "at" to from?.at)
+            if (from != null) ChangeDestination.request = from
+            else android.widget.Toast.makeText(
+                ctx, T("You're almost at your stop. Search from there once you're off.", "כמעט הגעתם לתחנה. חפשו משם אחרי שתרדו."),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
 }

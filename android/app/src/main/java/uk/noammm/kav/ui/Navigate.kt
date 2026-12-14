@@ -676,11 +676,8 @@ internal fun StepCard(
                     Spacer(Modifier.height(K.gap2))
                     StopRail(stops, names, stopsProgress(ride, names, arrival, fix, now), ride.arr)
                 }
-                if (active && journey != null && stepIndex >= 0 && GetOffNearest.on) {
-                    GetOffNearestPanel(journey, steps, stepIndex, fix, now)
-                }
-                if (active && journey != null && stepIndex >= 0 && ChangeDestination.on) {
-                    ChangeDestinationButton(journey, steps, stepIndex, fix)
+                if (active && journey != null && stepIndex >= 0 && (GetOffNearest.on || ChangeDestination.on)) {
+                    RideActions(journey, steps, stepIndex, fix)
                 }
             }
         }

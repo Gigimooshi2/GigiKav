@@ -1,15 +1,6 @@
 package uk.noammm.kav.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.noammm.kav.ActiveJourney
 import uk.noammm.kav.data.Moovit
@@ -151,94 +142,6 @@ internal object GetOffNearest {
         )
         return t to { r ->
             Moovit.Resolved(r.lines, r.stops + p.stops, r.routeTypes, r.live, r.shapes, r.pollSecs, r.patterns)
-        }
-    }
-}
-
-/** Kav Beta: the ride card's "get off closest to where you're going" button and what it found. */
-@androidx.compose.runtime.Composable
-internal fun GetOffNearestPanel(j: ActiveJourney, steps: List<Step>, index: Int, fix: Fix?, now: Long) {
-    var pick by androidx.compose.runtime.remember(j.trip) { androidx.compose.runtime.mutableStateOf<GetOffNearest.Pick?>(null) }
-    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var failed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val hm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-    fun at(t: Long) = hm.format(java.util.Date(t * 1000))
-    fun mins(sec: Long) = ((sec + 59) / 60).coerceAtLeast(1)
-
-    @androidx.compose.runtime.Composable
-    fun Pill(label: String, strong: Boolean, onClick: () -> Unit) = androidx.compose.material3.Text(
-        label, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-        color = if (strong) K.onAccent else K.text,
-        modifier = androidx.compose.ui.Modifier
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
-            .background(if (strong) K.accent else K.surface4)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-
-    androidx.compose.foundation.layout.Column(
-        androidx.compose.ui.Modifier.padding(top = K.gap2),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(K.gap2),
-    ) {
-        val p = pick
-        if (p == null) {
-            Pill(
-                if (busy) T("Looking along the route…", "מחפשים לאורך המסלול…")
-                else T("Get off closest to where you're going", "לרדת הכי קרוב ליעד"),
-                strong = false,
-            ) {
-                if (busy) return@Pill
-                busy = true; failed = false
-                scope.launch {
-                    pick = try { GetOffNearest.find(j, steps, index, fix, System.currentTimeMillis() / 1000) }
-                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Exception) { android.util.Log.w("KavNearest", "find failed", e); null }
-                    busy = false
-                    failed = pick == null
-                    uk.noammm.kav.Beta.log("nearest_find", "found" to (pick != null), "stop" to pick?.stop?.id,
-                        "vsPlanned" to pick?.vsPlanned, "metres" to pick?.metres, "walkReal" to pick?.walkReal,
-                        "busAt" to pick?.busAt, "busLive" to pick?.busLive, "walkArr" to pick?.walkArr, "bikeArr" to pick?.bikeArr, "planned" to pick?.planned)
-                }
-            }
-            if (failed) androidx.compose.material3.Text(
-                T("Couldn't work out the stops ahead.", "לא הצלחנו לחשב את התחנות שבהמשך."), fontSize = 12.sp, color = K.dim,
-            )
-            return@Column
-        }
-        val where = when {
-            p.vsPlanned == 0 -> T("Your stop is already the closest one.", "התחנה שלכם כבר הכי קרובה.")
-            p.vsPlanned > 0 -> T("${p.stop.name}: ${p.vsPlanned} stops after yours", "${p.stop.name}: ${p.vsPlanned} תחנות אחרי שלכם")
-            else -> T("${p.stop.name}: ${-p.vsPlanned} stops before yours", "${p.stop.name}: ${-p.vsPlanned} תחנות לפני שלכם")
-        }
-        androidx.compose.material3.Text(where, fontSize = 14.sp, color = K.text)
-        androidx.compose.material3.Text(
-            T("Bus there " + (if (p.busLive) "" else "~") + "${at(p.busAt)}, then ${p.metres} m" + (if (p.walkReal) "" else " (roughly)") + ":\n" +
-                "walk ~${mins(p.walkSec)} min, arrive ${at(p.walkArr)} · bike ~${mins(p.bikeSec)} min, arrive ${at(p.bikeArr)}\n" +
-                "Your plan: arrive ${at(p.planned)}",
-                "האוטובוס שם " + (if (p.busLive) "" else "~") + "${at(p.busAt)}, ואז ${p.metres} מ׳" + (if (p.walkReal) "" else " (בערך)") + ":\n" +
-                "הליכה ~${mins(p.walkSec)} דק׳, הגעה ${at(p.walkArr)} · אופניים ~${mins(p.bikeSec)} דק׳, הגעה ${at(p.bikeArr)}\n" +
-                "התוכנית שלכם: הגעה ${at(p.planned)}"),
-            fontSize = 12.sp, color = K.dim, lineHeight = 17.sp,
-        )
-        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(K.gap2)) {
-            fun take(bike: Boolean) {
-                val (trip, resolve) = GetOffNearest.trip(p, bike)
-                uk.noammm.kav.Beta.log("nearest_switch", "stop" to p.stop.id, "bike" to bike, "arr" to trip.arr, "planned" to p.planned)
-                uk.noammm.kav.Reroute.switchTo = uk.noammm.kav.Reroute.Offer(
-                    trip, resolve(j.resolved), p.planned - trip.arr, urgent = false,
-                    headline = if (bike) T("Bike from ${p.stop.name}", "אופניים מ${p.stop.name}") else T("Walk from ${p.stop.name}", "הליכה מ${p.stop.name}"),
-                    detail = "", sig = trip.guid, toLabel = j.toLabel,
-                )
-            }
-            if (p.alreadyPlanned) {
-                // Nothing to switch to: the plan already gets off there.
-                Pill(T("OK", "אוקיי"), strong = false) { pick = null }
-            } else {
-                Pill(T("Walk from there", "ללכת משם"), strong = true) { take(bike = false) }
-                Pill(T("Bike from there", "אופניים משם"), strong = true) { take(bike = true) }
-                Pill(T("Never mind", "לא משנה"), strong = false) { pick = null }
-            }
         }
     }
 }
