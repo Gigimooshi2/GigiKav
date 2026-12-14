@@ -651,7 +651,7 @@ private fun BoardOption(
             Spacer(Modifier.width(K.gap3))
             Column(Modifier.weight(1f)) {
                 Text(
-                    info?.destination?.ifBlank { null }?.let { T("to $it", "לכיוון $it") } ?: "",
+                    r.destination(ride)?.let { T("to $it", "לכיוון $it") } ?: "",
                     fontSize = 14.sp, color = K.muted, maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

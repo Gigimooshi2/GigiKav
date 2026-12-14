@@ -386,7 +386,7 @@ private fun MvNavigate(
             }
             if (journey != null) {
                 val shown = pager.currentPage.coerceIn(0, steps.lastIndex)
-                MvBanner(stepInstruction(steps[shown], journey, shown == steps.lastIndex - 1, now, fix).first)
+                MvBanner(stepInstruction(steps[shown], journey, shown == steps.lastIndex - 1, now, fix, destinations = true).first)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 NavigateMap(trip, r, steps.getOrNull(pager.settledPage), chosen, model.here, fix, model.heading, now,
@@ -808,7 +808,7 @@ private fun LineRow(ride: Moovit.Leg, r: Moovit.Resolved) {
         }
         Spacer(Modifier.width(K.gap3))
         Text(
-            info?.destination?.ifBlank { null }?.let { T("to $it", "לכיוון $it") } ?: "",
+            r.destination(ride)?.let { T("to $it", "לכיוון $it") } ?: "",
             fontSize = 13.sp, color = K.muted, maxLines = 2,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )

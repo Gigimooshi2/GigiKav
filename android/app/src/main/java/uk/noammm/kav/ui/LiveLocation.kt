@@ -147,7 +147,7 @@ fun LiveLocationScreen(
             Spacer(Modifier.width(K.gap3))
             Column(Modifier.weight(1f)) {
                 Text(
-                    info?.destination?.ifBlank { null }?.let { T("to $it", "אל $it") } ?: "",
+                    r.destination(leg)?.let { T("to $it", "אל $it") } ?: "",
                     fontSize = 14.sp, color = K.muted, maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

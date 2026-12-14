@@ -1100,6 +1100,24 @@ object Moovit {
             return maxOf(now, a.sampleUtc + (left.coerceAtLeast(0.0) / BUS_PACE_MS).toLong())
         }
 
+        /**
+         * Where [ride]'s line ends up ("to Ashkelon"): Moovit's own name for the line's direction.
+         * It gives none for trains (a "267" with nothing to say which way it goes), so then the last
+         * stop of the route this trip runs, once its name is known (see learnTermini).
+         */
+        fun destination(ride: Leg): String? {
+            lines[ride.lineId]?.destination?.ifBlank { null }?.let { return it }
+            val last = terminus(ride) ?: return null
+            return (stops[last] ?: knownStop(last))?.name?.ifBlank { null }
+        }
+
+        /** The last stop of the route [ride]'s trip runs: the planned trip's, else the next one of the line there. */
+        fun terminus(ride: Leg): Int? {
+            val a = live[ArrivalKey(ride.fromStop, ride.tripId)] ?: live[ArrivalKey(ride.toStop, ride.tripId)]
+                ?: liveFor(ride).firstOrNull()
+            return a?.let { patterns[it.patternId]?.lastOrNull() }?.takeIf { it > 0 && it != ride.fromStop }
+        }
+
         fun line(id: Int): LineInfo? = lines[id]
         fun stop(id: Int): StopInfo? = stops[id]
         fun stopName(id: Int): String? = stops[id]?.name
@@ -1138,7 +1156,34 @@ object Moovit {
             .flatMap { it.options }.map { it.fromStop }.filter { it > 0 }.distinct().take(40)
         val (live, poll) = try { stopArrivals(s, boarding) } catch (e: Exception) { emptyMap<ArrivalKey, Arrival>() to 20 }
         return Resolved(lines, stops, types, live, shapesFor(s, list, live), poll, patternsFor(s, list, live))
+            .also { learnTermini(s, list, it) }
     }
+
+    private val terminiAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private val terminiPool = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "kav-termini").apply { isDaemon = true } }
+
+    /**
+     * For the lines Moovit names no destination for, looks up the name of the stop their route ends
+     * at, so Resolved.destination can say it. Asked once per stop, on the side: the trip's data
+     * doesn't wait for it, and the name shows on the next refresh.
+     */
+    private fun learnTermini(s: MoovitSession, list: List<Itinerary>, r: Resolved) {
+        val rides = list.flatMap { it.rides }.flatMap { it.options }
+            .filter { r.line(it.lineId)?.destination.isNullOrBlank() }.distinctBy { it.lineId to it.fromStop }
+        for (ride in rides) {
+            val last = r.terminus(ride) ?: continue
+            if (r.stop(last) != null || stopCache.containsKey(last) || !terminiAsked.add(last)) continue
+            val line = ride.shortName.ifBlank { r.line(ride.lineId)?.number.orEmpty() }
+            terminiPool.execute {
+                val name = runCatching { stopInfo(s, last) }.getOrNull()?.name
+                if (name == null) terminiAsked.remove(last)   // ask again on a later refresh
+                uk.noammm.kav.Beta.log("line_dest", "line" to line, "src" to if (name != null) "last_stop" else "failed", "name" to name)
+            }
+        }
+    }
+
+    /** A stop already looked up this session, without asking again. */
+    fun knownStop(id: Int): StopInfo? = stopCache[id]
 
     internal fun trackedShapeIds(list: List<Itinerary>, live: Map<ArrivalKey, Arrival>): List<Int> =
         list.asSequence().flatMap { it.rides.asSequence() }.flatMap { it.options.asSequence() }
@@ -1245,7 +1290,7 @@ object Moovit {
         val boarding = (legs.map { it.fromStop } + legs.map { it.toStop }).filter { it > 0 }.distinct().take(40)
         val (live, poll) = try { stopArrivals(s, boarding) } catch (e: Exception) { return prev }
         return Resolved(prev.lines, prev.stops, prev.routeTypes, live, shapesFor(s, list, live, prev.shapes), poll,
-            patternsFor(s, list, live, prev.patterns))
+            patternsFor(s, list, live, prev.patterns)).also { learnTermini(s, list, it) }
     }
 
     val ALL_ROUTE_TYPES = listOf(0, 1, 2, 3, 4, 5, 6, 7)

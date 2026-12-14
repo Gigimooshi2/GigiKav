@@ -386,7 +386,10 @@ private fun JourneyCard(model: KavModel, journey: ActiveJourney, onResume: () ->
     }
 }
 
-internal fun stepInstruction(step: Step, journey: ActiveJourney, lastLeg: Boolean, now: Long, fix: Fix? = null): Pair<String, String> {
+/** [destinations]: name where each line goes in the title ("Wait for 267 → Ashkelon"); off where there's no room (the floating window). */
+internal fun stepInstruction(
+    step: Step, journey: ActiveJourney, lastLeg: Boolean, now: Long, fix: Fix? = null, destinations: Boolean = false,
+): Pair<String, String> {
     val r = journey.resolved
     fun time(utc: Long) = SimpleDateFormat("HH:mm", Locale.US).format(Date(utc * 1000))
     fun stop(id: Int) = r.stopName(id)?.takeIf { it.isNotBlank() }
@@ -396,6 +399,9 @@ internal fun stepInstruction(step: Step, journey: ActiveJourney, lastLeg: Boolea
         T("the ", "ה") + modeName(modeOf(r.routeType(r.line(ride.lineId)?.agencyId ?: -1))).lowercase(Locale.US)
     }
     fun nextStop(id: Int) = stop(id) ?: if (lastLeg) journey.toLabel else T("your next stop", "התחנה הבאה שלכם")
+    // The line and where it ends up: a number alone doesn't say which way a train goes.
+    fun lineTo(ride: Moovit.Leg) =
+        line(ride) + (r.destination(ride)?.takeIf { destinations }?.let { T(" → $it", " ← $it") } ?: "")
     return when (step) {
         is Step.Start -> T("Leave at ${time(step.time)}", "יציאה בשעה ${time(step.time)}") to T("Start from ${step.label}", "התחלה מ${step.label}")
         is Step.Walk -> {
@@ -413,7 +419,7 @@ internal fun stepInstruction(step: Step, journey: ActiveJourney, lastLeg: Boolea
             val (ride, wait) = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0)
             val departure = waitDeparture(r, ride, wait, now)
             if (departure.status == 3) T("${line(ride)} is cancelled", "${line(ride)} מבוטל") to T("Find another route before continuing.", "מצאו מסלול אחר לפני שתמשיכו.")
-            else T("Wait for ${line(ride)}", "המתנה ל${line(ride)}") to listOfNotNull(
+            else T("Wait for ${lineTo(ride)}", "המתנה ל${lineTo(ride)}") to listOfNotNull(
                 stop(ride.fromStop),
                 // Beta: the bus's real state (real GPS vs. only the timetable) instead of the time's state.
                 (uk.noammm.kav.Beta.shipped(FLAG_BUS_STATUS).takeIf { it }
@@ -424,7 +430,7 @@ internal fun stepInstruction(step: Step, journey: ActiveJourney, lastLeg: Boolea
         }
         is Step.Ride -> {
             val (ride, _) = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0)
-            T("Ride ${line(ride)}", "נסיעה ב${line(ride)}") to T("Get off at ${nextStop(ride.toStop)}", "ירידה ב${nextStop(ride.toStop)}")
+            T("Ride ${lineTo(ride)}", "נסיעה ב${lineTo(ride)}") to T("Get off at ${nextStop(ride.toStop)}", "ירידה ב${nextStop(ride.toStop)}")
         }
         is Step.Taxi -> T("Take a taxi", "קחו מונית") to T("Continue to ${nextStop(step.leg.toStop)}", "המשיכו אל ${nextStop(step.leg.toStop)}")
         is Step.Cycle -> T("Cycle to ${nextStop(step.leg.toStop)}", "רכיבה אל ${nextStop(step.leg.toStop)}") to T("Follow the cycling route.", "עקבו אחרי מסלול הרכיבה.")
