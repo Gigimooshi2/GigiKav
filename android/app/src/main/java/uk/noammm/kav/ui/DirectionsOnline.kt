@@ -594,6 +594,12 @@ fun DirectionsOnline(model: KavModel) {
                         }).orEmpty(),
                         fontSize = 12.sp, color = K.dim,
                     )
+                    // Another time is set (picked, or nudged with Earlier / Later): one tap back to
+                    // leaving now. The results reload by themselves, as after any change of time.
+                    if (departAt != 0L) {
+                        Spacer(Modifier.width(K.gap2))
+                        ShiftButton(T("Now", "עכשיו")) { departAt = 0L; timeType = Moovit.TIME_DEPARTURE }
+                    }
                     Spacer(Modifier.weight(1f))
                     ShiftButton(T("Later ›", "מאוחר יותר ‹")) { nudge(15 * 60_000L) }
                 }
