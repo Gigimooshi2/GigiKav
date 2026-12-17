@@ -480,3 +480,37 @@ internal fun rideMinsLeft(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Reso
         else -> ride.minutes             // on the ride step before the planned bus is due: the ride's length
     } to true
 }
+
+
+/**
+ * How much of a trip is on foot, in minutes: all of it, the part before the first vehicle
+ * ([toStop]) and the part after the last ([fromStop]). Counted like the route details count each
+ * walk (whole minutes per leg, in-station passages included), so the figures agree everywhere.
+ */
+internal class WalkTotal(val total: Int, val toStop: Int, val fromStop: Int, val seconds: Long, val rides: Boolean)
+
+internal fun walkTotal(legs: List<Moovit.Leg>): WalkTotal {
+    fun vehicle(l: Moovit.Leg) =
+        l.kind == Moovit.LegKind.RIDE || l.kind == Moovit.LegKind.TAXI || l.kind == Moovit.LegKind.BIKE
+    fun mins(part: List<Moovit.Leg>) = part.filter { it.kind == Moovit.LegKind.WALK }.sumOf { it.minutes }
+    val first = legs.indexOfFirst(::vehicle)
+    val last = legs.indexOfLast(::vehicle)
+    return WalkTotal(
+        total = mins(legs),
+        toStop = if (first < 0) 0 else mins(legs.subList(0, first)),
+        fromStop = if (last < 0) 0 else mins(legs.subList(last + 1, legs.size)),
+        seconds = legs.filter { it.kind == Moovit.LegKind.WALK }.sumOf { (it.arr - it.dep).coerceAtLeast(0) },
+        rides = first >= 0,
+    )
+}
+
+/**
+ * The walking still ahead on a trip in progress, in minutes: what's left of the walk you're on
+ * (by GPS, as its card shows) plus every walk after it.
+ */
+internal fun walkAhead(steps: List<Step>, index: Int, fix: Fix?, now: Long): Int =
+    steps.withIndex().sumOf { (i, s) ->
+        if (s !is Step.Walk || i < index) 0
+        else if (i == index) walkLeft(s.leg, fix, now).second
+        else s.leg.minutes
+    }

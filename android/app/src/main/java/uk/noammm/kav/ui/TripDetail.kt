@@ -256,6 +256,8 @@ private fun Summary(trip: Moovit.Itinerary, r: Moovit.Resolved) {
                 fontSize = 14.sp, color = K.dim, modifier = Modifier.padding(bottom = 3.dp),
             )
         }
+        Spacer(Modifier.height(K.gap1))
+        WalkLine(trip.legs, 14.sp)
         Spacer(Modifier.height(K.gap3))
         Box(
             Modifier.clip(RoundedCornerShape(6.dp)).background(K.surface1)
@@ -293,6 +295,8 @@ private fun Summary(trip: Moovit.Itinerary, r: Moovit.Resolved) {
                 Text("%s%.2f".format(trip.currency, trip.fare / 100.0), fontSize = 14.sp, color = K.muted)
             }
         }
+        Spacer(Modifier.height(K.gap1))
+        WalkLine(trip.legs, 14.sp)
         Spacer(Modifier.height(K.gap3))
         TripStrip(trip, r)
         val chips = ArrayList<String>()

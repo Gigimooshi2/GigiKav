@@ -85,6 +85,8 @@ fun MvTopBar(
     subtitle: String? = null,
     centred: Boolean = false,
     lead: (@Composable () -> Unit)? = null,
+    /** More on the subtitle's line, after its words (Live Directions: the walking left). */
+    subtitleExtra: (@Composable RowScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     CompositionLocalProvider(LocalOnBar provides true) {
@@ -103,10 +105,14 @@ fun MvTopBar(
                     title, fontSize = if (subtitle != null) 16.sp else 20.sp, fontWeight = FontWeight.Medium,
                     color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (subtitle != null) Text(
-                    subtitle, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                if (subtitle != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        subtitle, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    subtitleExtra?.invoke(this)
+                }
             }
             actions()
             if (onBack == null && !centred) Spacer(Modifier.width(4.dp))

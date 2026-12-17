@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -477,6 +478,8 @@ fun ItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, onClick: (() -> Unit
             RouteStrip(it, r)
             Spacer(Modifier.height(K.gap2))
             DepartureLine(it, r, now)
+            Spacer(Modifier.height(4.dp))
+            WalkLine(it.legs)
             it.legs.firstOrNull { leg -> leg.kind == Moovit.LegKind.TAXI }?.let { taxi ->
                 Spacer(Modifier.height(K.gap2))
                 GettButton(taxi)
@@ -525,6 +528,8 @@ private fun MvItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long,
             T.ltr(hm.format(Date(it.dep * 1000)) + " – " + hm.format(Date(it.arr * 1000))),
             fontSize = 13.sp, color = K.dim,
         )
+        Spacer(Modifier.height(4.dp))
+        WalkLine(it.legs)
         it.legs.firstOrNull { leg -> leg.kind == Moovit.LegKind.TAXI }?.let { taxi ->
             Spacer(Modifier.height(K.gap2))
             GettButton(taxi)
@@ -536,6 +541,59 @@ private fun MvItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long,
                 chips.forEach { c -> InfoChip(c.first, c.second) }
             }
         }
+    }
+}
+
+/**
+ * A route's walking, always in view: the total, and how much of it is to the first stop and after
+ * the last one. Shown wherever a route is summed up (the results' cards, the route's details).
+ */
+@Composable
+internal fun WalkLine(legs: List<Moovit.Leg>, fontSize: androidx.compose.ui.unit.TextUnit = 13.sp) {
+    val (head, tail) = walkWords(walkTotal(legs))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        WalkGlyph(K.muted, 15.dp)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = K.text, fontWeight = FontWeight.Medium)) { append(head) }
+                withStyle(SpanStyle(color = K.dim)) { append(tail) }
+            },
+            fontSize = fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The words for [WalkLine]: the total, then (dimmer) where the walking is. */
+internal fun walkWords(w: WalkTotal): Pair<String, String> {
+    if (w.total < 1) {
+        return (if (w.seconds > 0) T("Under 1 min walk", "פחות מדקה הליכה") else T("No walking", "בלי הליכה")) to ""
+    }
+    val head = T("${w.total} min walk", "${w.total} דק׳ הליכה")
+    val to = w.toStop
+    val end = w.fromStop
+    val tail = when {
+        !w.rides -> ""
+        to > 0 && end > 0 -> T(" · $to to the stop, $end at the end", " · $to עד התחנה, $end בסוף")
+        to > 0 -> if (to == w.total) T(" to the stop", " עד התחנה") else T(" · $to to the stop", " · $to עד התחנה")
+        end > 0 -> if (end == w.total) T(" at the end", " בסוף") else T(" · $end at the end", " · $end בסוף")
+        else -> ""
+    }
+    return head to tail
+}
+
+/** The walking still to do on a trip in progress, for the Live Directions header: "· (walker) 6 min". */
+@Composable
+internal fun WalkAheadTag(mins: Int, color: Color, fontSize: androidx.compose.ui.unit.TextUnit, weight: FontWeight) {
+    val words = T("$mins min of walking left", "נשארו $mins דק׳ הליכה")
+    Row(
+        Modifier.clearAndSetSemantics { contentDescription = words },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(" • ", fontSize = fontSize, color = color, fontWeight = weight)
+        WalkGlyph(color, 15.dp)
+        Spacer(Modifier.width(3.dp))
+        Text(T("$mins min", "$mins דק׳"), fontSize = fontSize, color = color, fontWeight = weight, maxLines = 1)
     }
 }
 

@@ -263,8 +263,13 @@ fun NavigateScreen(
                     Column(Modifier.weight(1f)) {
                         Text(T("Your trip", "הנסיעה שלכם"), fontSize = 17.sp, color = K.text, fontWeight = FontWeight.SemiBold)
                         val arrive = journey?.let { liveArrival(steps, model.journeyStep.coerceIn(0, steps.lastIndex), it, model.fix, now).first } ?: trip.arr
-                        Text("${durUp((arrive - now).toInt().coerceAtLeast(0))} · ${hm.format(Date(arrive * 1000))}",
-                            fontSize = 12.sp, color = K.muted, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${durUp((arrive - now).toInt().coerceAtLeast(0))} · ${hm.format(Date(arrive * 1000))}",
+                                fontSize = 12.sp, color = K.muted, maxLines = 1)
+                            // How much of what's left is on foot.
+                            val walk = walkAhead(steps, model.journeyStep.coerceIn(0, steps.lastIndex), model.fix, now)
+                            if (walk > 0) WalkAheadTag(walk, K.muted, 12.sp, FontWeight.Normal)
+                        }
                     }
                     RerouteToggle(glass = false, dest = trip.legs.lastOrNull { it.shape.isNotEmpty() }?.shape?.lastOrNull())
                     Box(
@@ -374,9 +379,12 @@ private fun MvNavigate(
         val cardHeight = (contentHeight * .30f).coerceIn(150.dp, 240.dp)
         Column(Modifier.fillMaxSize()) {
             val arrive = journey?.let { liveArrival(steps, currentStep, it, fix, now).first } ?: trip.arr
+            // How much of what's left is on foot.
+            val walk = walkAhead(steps, currentStep, fix, now)
             MvTopBar(
                 T("Live Directions", "ניווט LIVE"), onBack = onExit, color = Mv.green, centred = true,
                 subtitle = T.ltr("${hm.format(Date(arrive * 1000))} • ${durUp((arrive - now).toInt().coerceAtLeast(0))}"),
+                subtitleExtra = if (walk > 0) { { WalkAheadTag(walk, Color.White, 15.sp, FontWeight.Bold) } } else null,
             ) {
                 RerouteToggle(glass = false, dest = trip.legs.lastOrNull { it.shape.isNotEmpty() }?.shape?.lastOrNull())
                 MvIconButton(T("Show trip plan", "הצגת המסלול"), onPlan) { PlanGlyph(Color.White) }
