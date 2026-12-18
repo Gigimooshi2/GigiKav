@@ -437,9 +437,14 @@ fun depMark(d: Moovit.Departure): DepMark = when {
 }
 
 @Composable
-fun ItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, onClick: (() -> Unit)? = null) {
+fun ItineraryCard(
+    it: Moovit.Itinerary, r: Moovit.Resolved,
+    /** Where the trip was asked to end, for handing a ride of your own to Google Maps. */
+    dest: Pair<Double, Double>? = null,
+    onClick: (() -> Unit)? = null,
+) {
     val now = System.currentTimeMillis() / 1000
-    if (Mv.on) return MvItineraryCard(it, r, now, onClick)
+    if (Mv.on) return MvItineraryCard(it, r, now, dest, onClick)
     Row(
         Modifier.fillMaxWidth()
             .panel(K.rCard)
@@ -484,6 +489,10 @@ fun ItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, onClick: (() -> Unit
                 Spacer(Modifier.height(K.gap2))
                 GettButton(taxi)
             }
+            selfRideEnd(it, dest)?.let { end ->
+                Spacer(Modifier.height(K.gap2))
+                MapsRideButtons(end)
+            }
             val chips = cardChips(it)
             if (chips.isNotEmpty()) {
                 Spacer(Modifier.height(K.gap2))
@@ -500,7 +509,9 @@ fun ItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, onClick: (() -> Unit
  * right, then the clock times.
  */
 @Composable
-private fun MvItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long, onClick: (() -> Unit)?) {
+private fun MvItineraryCard(
+    it: Moovit.Itinerary, r: Moovit.Resolved, now: Long, dest: Pair<Double, Double>?, onClick: (() -> Unit)?,
+) {
     Column(
         Modifier.fillMaxWidth().mvCard()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
@@ -533,6 +544,10 @@ private fun MvItineraryCard(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long,
         it.legs.firstOrNull { leg -> leg.kind == Moovit.LegKind.TAXI }?.let { taxi ->
             Spacer(Modifier.height(K.gap2))
             GettButton(taxi)
+        }
+        selfRideEnd(it, dest)?.let { end ->
+            Spacer(Modifier.height(K.gap2))
+            MapsRideButtons(end)
         }
         val chips = cardChips(it)
         if (chips.isNotEmpty()) {

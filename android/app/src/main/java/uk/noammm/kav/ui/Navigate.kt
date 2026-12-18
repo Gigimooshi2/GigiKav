@@ -591,7 +591,7 @@ internal fun StepCard(
         is Step.Cycle -> Card(T("Cycle ${step.leg.minutes} min", "אופניים ${step.leg.minutes} דק׳"), active) {
             Text(T("Follow the route to your next stop", "המשיכו במסלול אל התחנה הבאה"), fontSize = 15.sp, color = K.text)
             Spacer(Modifier.height(K.gap2))
-            GoogleMapsButton(step.dest, "b")
+            step.dest?.let { MapsRideButtons(it) } ?: GoogleMapsButton(null, MAPS_BICYCLE)
         }
 
         is Step.Wait -> {

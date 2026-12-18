@@ -664,7 +664,7 @@ fun DirectionsOnline(model: KavModel) {
                                 )
                             }
                             Box(Modifier.popIn(i, raw to sort)) {
-                                ItineraryCard(shown[i], resolved) {
+                                ItineraryCard(shown[i], resolved, dest = toLL) {
                                     toPlace?.let { to -> Prefs.noteTripRoute(ctx, fromPlace, to, shown[i]) }
                                     open = OpenTrip(
                                         shown[i], resolved, fromPlace?.name ?: T("Current location", "המיקום הנוכחי"),
