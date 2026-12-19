@@ -351,7 +351,7 @@ private fun MenuPill(label: String, onClick: () -> Unit) {
     }
 }
 
-private class DepLabel(val text: String, val dep: Moovit.Departure)
+private class DepLabel(val text: String, val dep: Moovit.Departure, val now: Boolean = false)
 
 private fun departLabels(deps: List<Moovit.Departure>, now: Long): Pair<List<DepLabel>, Boolean> {
     val next = deps.sortedBy { it.timeUtc }.filter { it.timeUtc >= now - 60 }.take(3)
@@ -362,7 +362,7 @@ private fun departLabels(deps: List<Moovit.Departure>, now: Long): Pair<List<Dep
         // "~": Kav's estimate from where the bus is, not Moovit's live time.
         val text = (if (d.estimated) "~" else "") + if (relative) (if (m <= 0) T("now", "עכשיו") else "$m")
                    else { allMinutes = false; hm.format(Date(d.timeUtc * 1000)) }
-        DepLabel(text, d)
+        DepLabel(text, d, now = relative && m <= 0)
     }
     return out to allMinutes
 }
@@ -382,7 +382,8 @@ internal fun DepartureTimes(deps: List<Moovit.Departure>, now: Long) {
                 )
             }
         }
-        if (allMinutes) Text(T("min", "דק׳"), fontSize = 14.sp, color = K.dim)
+        // "now" needs no unit: "now min" said nothing.
+        if (allMinutes && labels.any { !it.now }) Text(T("min", "דק׳"), fontSize = 14.sp, color = K.dim)
     }
 }
 
@@ -762,8 +763,9 @@ internal fun DepartureLine(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long) 
         r.departures(option, boarding)
     } }.orEmpty()
     val fare = if (it.fare >= 0) "%s%.2f".format(it.currency.ifBlank { "" }, it.fare / 100.0) else null
-    // A trip in the past ("Earlier"): its planned times, as clock times.
-    if (ride != null && r.gone(ride)) {
+    // A trip in the past ("Earlier"): its planned times, as clock times. Only when nothing the card
+    // can board is still ahead: with "13 / 5", the 13 having left says nothing about the 5.
+    if (ride != null && r.gone(ride) && deps.none { d -> d.timeUtc >= now - 60 }) {
         val hm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
         val times = deps.map { d -> d.timeUtc }.filter { t -> t > 0 }.distinct().sorted().take(3)
             .ifEmpty { listOf(ride.dep) }
@@ -786,17 +788,23 @@ internal fun DepartureLine(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long) 
     val lead = labels.firstOrNull()?.dep
     Text(
         buildAnnotatedString {
+            // "Leaves now", or "Leaves now, then in 15, 36 mins": never "in now mins".
+            val leavesNow = labels.firstOrNull()?.now == true
             if (labels.isNotEmpty()) {
-                withStyle(SpanStyle(color = K.dim)) { append(T("Leaves in ", "יציאה בעוד ")) }
+                withStyle(SpanStyle(color = K.dim)) {
+                    append(if (leavesNow) T("Leaves ", "יציאה ") else T("Leaves in ", "יציאה בעוד "))
+                }
                 if (lead != null && depMark(lead) != DepMark.NONE) appendInlineContent(MARK, "·")
             }
             labels.forEachIndexed { i, l ->
-                if (i > 0) withStyle(SpanStyle(color = K.dim)) { append(", ") }
+                if (i > 0) withStyle(SpanStyle(color = K.dim)) {
+                    append(if (i == 1 && leavesNow) T(", then in ", ", ואז בעוד ") else ", ")
+                }
                 withStyle(SpanStyle(color = depColour(l.dep), fontWeight = FontWeight.Medium)) {
                     append(l.text)
                 }
             }
-            if (labels.isNotEmpty() && allMinutes) {
+            if (allMinutes && labels.any { l -> !l.now }) {
                 withStyle(SpanStyle(color = K.dim)) { append(T(" mins", " דק׳")) }
             }
             if (stop != null) {

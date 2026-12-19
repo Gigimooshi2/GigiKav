@@ -671,7 +671,8 @@ private fun BoardOption(
                 }
             }
         }
-        val past = r.gone(ride)
+        // The same rule as the route cards: timetable times only when nothing is still ahead.
+        val past = r.gone(ride) && r.departures(ride, wait).none { it.timeUtc >= now - 60 }
         if (past) {
             // Searched "Earlier": this bus has already gone, so its timetable times.
             val hm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)

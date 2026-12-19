@@ -605,6 +605,9 @@ object Moovit {
         return out
     }
 
+    /** A bus this long gone from the board belongs to an "Earlier" search, not to a list that's a few minutes old. */
+    private const val EARLIER_S = 15 * 60L
+
     enum class LegKind { WALK, WAIT, RIDE, TAXI, BIKE, OTHER }
 
     enum class TimeState { STATIC, STATISTICAL, REAL_TIME, REAL_TIME_HIGH, REAL_TIME_MEDIUM, REAL_TIME_LOW, REAL_TIME_DROPPED, CANCELED, OUT_OF_SHAPE, FREQUENCY, ESTIMATED }
@@ -1076,14 +1079,21 @@ object Moovit {
             val alert = boarding?.alertCategory ?: 0
             val planned = (listOf(selected.copy(alert = alert)) + future.filter { it.tripId != ride.tripId })
                 .distinctBy { it.tripId to if (it.tripId == 0L) it.timeUtc else 0L }
-            // A ride that already left (searching "Earlier"): the stop's live board is about today's
-            // buses, not that one, so show the timetable times instead.
-            if (gone(ride)) return planned.sortedBy { it.timeUtc }
             val now = System.currentTimeMillis() / 1000
             val current = liveFor(ride).map { a -> a.departure(alert).let { d -> estimate(a, now)?.let { d.copy(estUtc = it) } ?: d } }
+            // A ride that left long ago (searching "Earlier"): the stop's live board is about the buses
+            // running now, not that one, so show the timetable times instead. But a bus that has only
+            // just left (a list left open, an answer that came late) is the same search as every other
+            // card's: the line's next buses are on the board, and every card boarding the line at this
+            // stop must say the same about them.
+            if (gone(ride) && (current.isEmpty() || earlier(ride.dep, planned, now))) return planned.sortedBy { it.timeUtc }
             if (current.isNotEmpty()) return current
             return planned.sortedBy { it.timeUtc }
         }
+
+        /** An "Earlier" search: the ride left a good while ago and none of the times listed with it is still ahead. */
+        private fun earlier(dep: Long, planned: List<Departure>, now: Long): Boolean =
+            dep < now - EARLIER_S && planned.none { it.timeUtc >= now - 60 }
 
         /**
          * A real bus reporting where it is, but no live time from Moovit (the card said "Live · 3 stops
