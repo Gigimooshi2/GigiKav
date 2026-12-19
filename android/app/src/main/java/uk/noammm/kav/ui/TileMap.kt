@@ -51,6 +51,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -60,6 +61,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 import uk.noammm.kav.data.MapFile
 import kotlin.math.PI
 import kotlin.math.abs
@@ -101,8 +103,16 @@ data class MapMarker(
     val turns: Boolean = false,
 )
 
+/** A filled area under everything else Kav draws: its outline first, then any holes. */
+data class MapArea(
+    val rings: List<List<Pair<Double, Double>>>,
+    val fill: Color,
+    val outline: Color,
+)
+
 // Drawn by the map itself, so it moves with the map. Markers stay upright unless they turn.
 data class MapGeometry(
+    val areas: List<MapArea> = emptyList(),
     val lines: List<MapLine> = emptyList(),
     val dots: List<MapDot> = emptyList(),
     val markers: List<MapMarker> = emptyList(),
@@ -110,6 +120,7 @@ data class MapGeometry(
     val images: Map<String, ImageBitmap> = emptyMap(),
 )
 
+private const val SRC_AREAS = "kav-areas"
 private const val SRC_LINES = "kav-lines"
 private const val SRC_DOTS = "kav-dots"
 private const val SRC_MARKS = "kav-marks"
@@ -125,6 +136,7 @@ private fun rgba(c: Color): String =
 
 private fun Style.ensureKavLayers() {
     if (getSource(SRC_LINES) != null) return
+    addSource(GeoJsonSource(SRC_AREAS))
     addSource(GeoJsonSource(SRC_LINES))
     addSource(GeoJsonSource(SRC_DOTS))
     addSource(GeoJsonSource(SRC_MARKS))
@@ -136,6 +148,10 @@ private fun Style.ensureKavLayers() {
     val sort = Expression.toNumber(Expression.get("sort"))
     val round = PropertyFactory.lineCap(Property.LINE_CAP_ROUND)
     val join = PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+    addLayer(FillLayer("kav-area", SRC_AREAS).withProperties(
+        PropertyFactory.fillColor(colour),
+        PropertyFactory.fillOutlineColor(Expression.toColor(Expression.get("outline"))),
+    ))
     addLayer(LineLayer("kav-line-dash", SRC_LINES).withProperties(
         PropertyFactory.lineColor(colour), PropertyFactory.lineWidth(width),
         PropertyFactory.lineDasharray(arrayOf(1.5f, 2.5f)),
@@ -214,6 +230,15 @@ private fun Style.setKavGeometry(g: MapGeometry) {
             addNumberProperty("sort", i)
         }
     }
+    val areas = g.areas.map { a ->
+        // A ring is closed: it ends where it starts.
+        val rings = a.rings.map { r -> (if (r.first() == r.last()) r else r + r.first()).map { Point.fromLngLat(it.second, it.first) } }
+        Feature.fromGeometry(Polygon.fromLngLats(rings)).apply {
+            addStringProperty("colour", rgba(a.fill))
+            addStringProperty("outline", rgba(a.outline))
+        }
+    }
+    getSourceAs<GeoJsonSource>(SRC_AREAS)?.setGeoJson(FeatureCollection.fromFeatures(areas))
     getSourceAs<GeoJsonSource>(SRC_LINES)?.setGeoJson(FeatureCollection.fromFeatures(lines))
     getSourceAs<GeoJsonSource>(SRC_DOTS)?.setGeoJson(FeatureCollection.fromFeatures(dotFeatures(g.dots)))
     getSourceAs<GeoJsonSource>(SRC_MARKS)?.setGeoJson(FeatureCollection.fromFeatures(markFeatures(g.markers)))

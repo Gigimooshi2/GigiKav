@@ -8,5 +8,6 @@
   "claude_button": true,
   "change_destination": true,
   "warm_mode": true,
-  "walk_recal": true
+  "walk_recal": true,
+  "lime_parking": true
 }

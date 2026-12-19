@@ -86,5 +86,7 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     // Plain JVM tests for the trip maths that can't be checked by eye (app/src/test).
     testImplementation("junit:junit:4.13.2")
+    // Android only stubs org.json for plain JVM tests; this is the real one, for the feed readers.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

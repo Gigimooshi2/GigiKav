@@ -592,6 +592,8 @@ internal fun StepCard(
             Text(T("Follow the route to your next stop", "המשיכו במסלול אל התחנה הבאה"), fontSize = 15.sp, color = K.text)
             Spacer(Modifier.height(K.gap2))
             step.dest?.let { MapsRideButtons(it) } ?: GoogleMapsButton(null, MAPS_BICYCLE)
+            // Where the bike or scooter can be left at the end (Lime's spots, Tel Aviv).
+            ParkingNote(rememberRideParking(listOf(step.leg)))
         }
 
         is Step.Wait -> {
@@ -1027,15 +1029,18 @@ internal fun NavigateMap(
     val density = LocalDensity.current
     val dir = LocalLayoutDirection.current
     val showRoute = view == MapFocus.ROUTE
-    val geometry = remember(lineRoutes, legs, behind, stopPoints, tints, marks, K.look, K.accent, dir, showRoute, afterGetOff, getOff, routeTint) {
+    // A ride of your own: where it can be parked, and where it can't.
+    val parking = rememberRideParking(picked)
+    val geometry = remember(lineRoutes, legs, behind, stopPoints, tints, marks, K.look, K.accent, dir, showRoute, afterGetOff, getOff, routeTint, parking) {
         val station = tripMarks(marks, legs.last().shape.lastOrNull(), entrance, exit, density, dir)
         MapGeometry(
+            areas = parkingAreas(parking),
             lines = lineRoutes.map { MapLine(it, K.routeIdle, 3f, casing = 6f) } +
                 walkLegs.map { MapLine(it.shape, K.muted, 2f, dashed = true) } +
                 rideLegsShapes.mapIndexed { i, l -> MapLine(l.shape, tints[i], 4f, casing = 8f) } +
                 listOf(MapLine(behind, K.routeIdle, 4f, casing = 8f)) +
                 (if (showRoute && afterGetOff.size >= 2) listOf(MapLine(afterGetOff, routeTint.copy(alpha = .45f), 3f, casing = 6f)) else emptyList()),
-            dots = stopPoints.flatMap { (ride, at) ->
+            dots = parkingDots(parking) + stopPoints.flatMap { (ride, at) ->
                 val (lat, lon) = at
                 listOf(MapDot(lat, lon, K.bg, 6f), MapDot(lat, lon, Color.Transparent, 3.5f, tints[ride], 2f))
             } + boardingMarkers(rideLegsShapes, tints, r, r.stops + stopNames) + listOfNotNull(
