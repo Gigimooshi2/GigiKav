@@ -483,8 +483,6 @@ fun ItineraryCard(
             RouteStrip(it, r)
             Spacer(Modifier.height(K.gap2))
             DepartureLine(it, r, now)
-            Spacer(Modifier.height(4.dp))
-            WalkLine(it.legs)
             it.legs.firstOrNull { leg -> leg.kind == Moovit.LegKind.TAXI }?.let { taxi ->
                 Spacer(Modifier.height(K.gap2))
                 GettButton(taxi)
@@ -539,8 +537,6 @@ private fun MvItineraryCard(
             T.ltr(hm.format(Date(it.dep * 1000)) + " – " + hm.format(Date(it.arr * 1000))),
             fontSize = 13.sp, color = K.dim,
         )
-        Spacer(Modifier.height(4.dp))
-        WalkLine(it.legs)
         it.legs.firstOrNull { leg -> leg.kind == Moovit.LegKind.TAXI }?.let { taxi ->
             Spacer(Modifier.height(K.gap2))
             GettButton(taxi)
@@ -560,8 +556,8 @@ private fun MvItineraryCard(
 }
 
 /**
- * A route's walking, always in view: the total, and how much of it is to the first stop and after
- * the last one. Shown wherever a route is summed up (the results' cards, the route's details).
+ * A route's walking summed up: the total, and how much of it is to the first stop and after the
+ * last one. For the route's details; the results' cards say it walk by walk in their leg row.
  */
 @Composable
 internal fun WalkLine(legs: List<Moovit.Leg>, fontSize: androidx.compose.ui.unit.TextUnit = 13.sp) {
@@ -646,9 +642,6 @@ private fun stripItems(it: Moovit.Itinerary): List<StripItem> {
     return out.filter { s -> s.kind != Moovit.LegKind.WALK || s.minutes >= 1 }
 }
 
-private fun showMinutes(index: Int, leg: StripItem): Boolean =
-    index == 0 && leg.minutes >= 5
-
 private val PIP_OVERHANG = 5.dp
 
 @Composable
@@ -684,19 +677,22 @@ internal fun RouteStrip(it: Moovit.Itinerary, r: Moovit.Resolved) {
                     Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BikeGlyph()
-                    if (showMinutes(i, leg)) {
-                        Spacer(Modifier.width(4.dp))
+                    if (leg.minutes >= 1) {
+                        Spacer(Modifier.width(3.dp))
                         Text("${leg.minutes}", fontSize = 14.sp, color = K.text)
                     }
                 }
+                // Each walk with its minutes right beside the walker, so the walking is read off
+                // the row itself, walk by walk.
                 else -> Row(
-                    Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.height(28.dp).clearAndSetSemantics {
+                        contentDescription = T("Walk ${leg.minutes} min", "הליכה ${leg.minutes} דק׳")
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     WalkGlyph(K.muted, 18.dp)
-                    if (showMinutes(i, leg)) {
-                        Spacer(Modifier.width(4.dp))
-                        Text("${leg.minutes}", fontSize = 14.sp, color = K.text)
-                    }
+                    Spacer(Modifier.width(2.dp))
+                    Text("${leg.minutes}", fontSize = 14.sp, color = K.text, fontWeight = FontWeight.Medium)
                 }
             }
         }
