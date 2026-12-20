@@ -207,6 +207,8 @@ class BetaFeaturesWidget : AppWidgetProvider() {
             )
 
             fun name(o: JSONObject) = o.optJSONObject("name")?.let { n -> n.optString(if (he) "he" else "en").ifBlank { n.optString("en") } }.orEmpty()
+            // What the feature does, in one short line; a list made before these were written has none.
+            fun about(o: JSONObject) = o.optJSONObject("about")?.let { n -> n.optString(if (he) "he" else "en").ifBlank { n.optString("en") } }.orEmpty()
             // The beta build it came in ("152"), or the first and latest for a feature made over several ("149–157").
             fun tag(o: JSONObject): String {
                 val since = o.optInt("since", 0)
@@ -243,6 +245,7 @@ class BetaFeaturesWidget : AppWidgetProvider() {
                         setTextViewText(R.id.feature_name, T("Nothing right now", "אין כרגע"))
                         setTextColor(R.id.feature_name, 0x99FFFFFF.toInt())
                         setTextViewText(R.id.feature_sub, "")
+                        setViewVisibility(R.id.feature_about, View.GONE)
                     })
                     part.forEach { o ->
                         list.addItem(id++, RemoteViews(ctx.packageName, R.layout.widget_feature_row).apply {
@@ -250,6 +253,8 @@ class BetaFeaturesWidget : AppWidgetProvider() {
                             setTextColor(R.id.feature_name, 0xFFFFFFFF.toInt())
                             setTextViewText(R.id.feature_sub, tag(o))
                             setTextColor(R.id.feature_sub, if (newer(o)) 0xFFF5C24C.toInt() else 0x99FFFFFF.toInt())
+                            setTextViewText(R.id.feature_about, about(o))
+                            setViewVisibility(R.id.feature_about, if (about(o).isBlank()) View.GONE else View.VISIBLE)
                         })
                     }
                 }
@@ -258,7 +263,9 @@ class BetaFeaturesWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.features_text, View.GONE)
             } else {
                 v.setTextViewText(R.id.features_text, sections.joinToString("\n") { (head, part) ->
-                    (listOfNotNull(head) + part.map { o -> "• " + name(o) + tag(o).let { if (it.isEmpty()) "" else "  $it" } }).joinToString("\n")
+                    (listOfNotNull(head) + part.map { o ->
+                        "• " + name(o) + tag(o).let { if (it.isEmpty()) "" else "  $it" } + about(o).let { if (it.isEmpty()) "" else "\n   $it" }
+                    }).joinToString("\n")
                 })
                 v.setViewVisibility(R.id.features_list, View.GONE)
                 v.setViewVisibility(R.id.features_text, View.VISIBLE)

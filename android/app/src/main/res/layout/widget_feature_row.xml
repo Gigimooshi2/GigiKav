@@ -1,28 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One feature per line: its short name, and the beta build(s) it came in. -->
+<!-- One feature: its short name and the beta build(s) it came in, and under them what it does. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
+    android:orientation="vertical"
     android:paddingTop="5dp"
     android:paddingBottom="5dp">
-    <TextView
-        android:id="@+id/feature_name"
-        android:layout_width="0dp"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/feature_name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp" />
+        <TextView
+            android:id="@+id/feature_sub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:paddingStart="8dp"
+            android:paddingEnd="0dp"
+            android:textColor="#99FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+    <TextView
+        android:id="@+id/feature_about"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#FFFFFFFF"
-        android:textSize="13sp" />
-    <TextView
-        android:id="@+id/feature_sub"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:maxLines="1"
-        android:paddingStart="8dp"
-        android:paddingEnd="0dp"
         android:textColor="#99FFFFFF"
-        android:textSize="11sp" />
+        android:textSize="11sp"
+        android:visibility="gone" />
 </LinearLayout>

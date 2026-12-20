@@ -1,5 +1,5 @@
 {
-  "_": "Short names for the 'In beta, not in prod' list (tools/beta_features.py): one feature per row, 2-4 words. 'switches' are Kav Beta switches by name; 'files' are things with no switch that only show on the beta channel, found by their source file. A change that is only on the beta branch takes its feature from a 'Feature: <name>' trailer in its commit message (several commits with the same name become one row); 'commits' names the ones made before that convention, by commit id; with neither, the commit title is cut down. 'hebrew' gives a feature name's Hebrew. 'recommended' is the one judgement here: the features (by English name) recommended for prod, each with the evidence in a few words; the widget shows them as its first section and everything else as 'Still in beta'. Take a name out when it ships or stops being true.",
+  "_": "Short names for the 'In beta, not in prod' list (tools/beta_features.py): one feature per row, 2-4 words. 'switches' are Kav Beta switches by name; 'files' are things with no switch that only show on the beta channel, found by their source file. A change that is only on the beta branch takes its feature from a 'Feature: <name>' trailer in its commit message (several commits with the same name become one row); 'commits' names the ones made before that convention, by commit id; with neither, the commit title is cut down. 'hebrew' gives a feature name's Hebrew. 'recommended' is the one judgement here: the features (by English name) recommended for prod, each with the evidence in a few words; the widget shows them as its first section and everything else as 'Still in beta'. Take a name out when it ships or stops being true. 'about' says what each feature does in one short line (by English name, English and Hebrew): the widget shows it under the name. Give every new feature one.",
   "switches": {
     "bus_estimate": {
       "en": "Live bus position",
@@ -74,6 +74,84 @@
     "Scooter in Maps": "קורקינט ב-Google Maps",
     "Lime parking spots": "חניות Lime",
     "Route card departures": "יציאות בכרטיסי המסלול"
+  },
+  "about": {
+    "Ride time": {
+      "en": "No stale time from a bus that's off its route",
+      "he": "בלי זמן ישן מאוטובוס שסטה מהמסלול"
+    },
+    "Floating window": {
+      "en": "Floating trip window: landscape and tuck-away fixes",
+      "he": "החלון הצף: תיקונים למצב לרוחב ולהצמדה לצד"
+    },
+    "Live bus position": {
+      "en": "Draws each bus where it should be right now",
+      "he": "מצייר כל אוטובוס היכן שהוא אמור להיות עכשיו"
+    },
+    "Route card departures": {
+      "en": "Same live times on every card; \"Leaves now\"",
+      "he": "אותם זמני אמת בכל כרטיס; \"יציאה עכשיו\""
+    },
+    "Walking time": {
+      "en": "Walk minutes beside each walker on a route",
+      "he": "דקות ההליכה ליד כל הולך רגל במסלול"
+    },
+    "Lime parking spots": {
+      "en": "Lime parking and no-parking zones on the map",
+      "he": "חניות Lime ואזורים אסורים בחנייה על המפה"
+    },
+    "Scooter in Maps": {
+      "en": "Start a bike or scooter ride in Google Maps",
+      "he": "התחלת רכיבה על אופניים או קורקינט ב-Google Maps"
+    },
+    "Ride card actions": {
+      "en": "Tidier buttons at the bottom of the ride card",
+      "he": "כפתורים מסודרים בתחתית כרטיס הנסיעה"
+    },
+    "Line destinations": {
+      "en": "Says where each line is heading",
+      "he": "אומר לאן כל קו נוסע"
+    },
+    "Now button": {
+      "en": "Sets the departure time back to now",
+      "he": "מחזיר את שעת היציאה לעכשיו"
+    },
+    "Beta features widget": {
+      "en": "This widget: what's in beta and not in prod",
+      "he": "הווידג'ט הזה: מה יש בבטא ועוד לא בגרסה הרגילה"
+    },
+    "Walk re-planning": {
+      "en": "Plans a walk again when you stray from it",
+      "he": "מתכנן הליכה מחדש כשסוטים ממנה"
+    },
+    "Warm mode": {
+      "en": "Lists routes by least time outside",
+      "he": "מסדר מסלולים לפי הכי פחות זמן בחוץ"
+    },
+    "Places usage widget": {
+      "en": "Widget: Google Places requests used today",
+      "he": "ווידג'ט: כמה בקשות Google Places נוצלו היום"
+    },
+    "Change destination from bus": {
+      "en": "Pick a new destination while on the bus",
+      "he": "בחירת יעד חדש תוך כדי נסיעה באוטובוס"
+    },
+    "Claude button": {
+      "en": "Tap a spot in Kav and tell Claude what to fix",
+      "he": "מקישים על מקום ב-Kav ואומרים ל-Claude מה לתקן"
+    },
+    "Cycle to a line": {
+      "en": "Routes that start with cycling to a line",
+      "he": "מסלולים שמתחילים ברכיבה אל קו"
+    },
+    "Get off closest": {
+      "en": "Finds the stop closest to where you're going",
+      "he": "מוצא את התחנה הקרובה ביותר ליעד"
+    },
+    "Hidden-routes probe": {
+      "en": "Checks for routes Moovit's search leaves out",
+      "he": "בודק אם יש מסלולים שהחיפוש של Moovit משמיט"
+    }
   },
   "recommended": {
     "Live bus position": "Measured on 2,543 bus reports over 10 days: median error 120 m down to 75 m.",

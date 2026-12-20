@@ -15,7 +15,9 @@ names and which features are recommended for prod ("ready": the widget lists tho
     used as Beta.flag(...) in main's code, or a beta-channel-only file. They leave the list when main
     ships them (Beta.shipped, or no switch at all).
 
-Rows are short on purpose (2-4 words): the widget shows one feature per line.
+Names are short on purpose (2-4 words). Under each the widget shows "about": what the feature does
+in one short line, also kept by hand in feature_names.json (by name; a feature with none has no
+second line).
 
 "since" is the first published beta build that contains the change: the earliest beta-2.0.N release
 whose commit has it as an ancestor (releases.json is GitHub's release list); a change newer than
@@ -108,6 +110,10 @@ def main():
     ready = names.get("recommended", {})
     for i in items:
         i["ready"] = i["name"]["en"] in ready
+        # What it does, in one short line (the widget's second line); none for a feature not described yet.
+        about = names.get("about", {}).get(i["name"]["en"])
+        if about:
+            i["about"] = about
     items.sort(key=lambda i: (-(i.get("until") or i["since"] or 0), i["kind"], i["name"]["en"]))
     json.dump({
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
