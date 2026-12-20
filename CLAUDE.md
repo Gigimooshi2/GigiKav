@@ -38,5 +38,6 @@ No ads, no account, no tracking. Hebrew and English, right-to-left in Hebrew.
 
 - CI / Claude workflow: `cd android && ./gradlew :app:compileReleaseKotlin` (Java 17).
 - Local: `tools/android_toolchain.sh` once, then `tools/android_build.sh :app:compileReleaseKotlin`.
-- There is no test suite; a clean compile is the check. Pushing to `beta/**` builds a beta
+- A clean compile is the main check. A few plain JVM tests cover trip maths that can't be judged by
+  eye (`android/app/src/test`, run with `:app:testDebugUnitTest`). Pushing to `beta/**` builds a beta
   prerelease; `main` builds the release.
