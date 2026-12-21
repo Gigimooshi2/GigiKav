@@ -73,7 +73,8 @@
     "Walking time": "זמן ההליכה",
     "Scooter in Maps": "קורקינט ב-Google Maps",
     "Lime parking spots": "חניות Lime",
-    "Route card departures": "יציאות בכרטיסי המסלול"
+    "Route card departures": "יציאות בכרטיסי המסלול",
+    "Arrival time": "שעת ההגעה"
   },
   "about": {
     "Ride time": {
@@ -151,6 +152,10 @@
     "Hidden-routes probe": {
       "en": "Checks for routes Moovit's search leaves out",
       "he": "בודק אם יש מסלולים שהחיפוש של Moovit משמיט"
+    },
+    "Arrival time": {
+      "en": "Arrive = your bus's live time plus the walk",
+      "he": "שעת ההגעה: הזמן החי של האוטובוס שלכם ועוד ההליכה"
     }
   },
   "recommended": {
