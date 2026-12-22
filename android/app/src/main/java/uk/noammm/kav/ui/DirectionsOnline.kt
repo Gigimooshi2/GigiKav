@@ -17,7 +17,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.animation.togetherWith
 import kotlinx.coroutines.withContext
@@ -76,6 +78,8 @@ fun DirectionsOnline(model: KavModel) {
 
     var plan by remember { mutableStateOf(Moovit.Plan()) }
     var raw by remember { mutableStateOf<List<Moovit.Itinerary>>(emptyList()) }
+    /** Routes from "Later" that are in the list for now too (SoonRoutes). */
+    var soon by remember { mutableStateOf(SoonRoutes.Found()) }
     var planning by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var resolved by remember { mutableStateOf(Moovit.Resolved()) }
@@ -167,7 +171,7 @@ fun DirectionsOnline(model: KavModel) {
 
     LaunchedEffect(showResults, fromLL, toLL, departAt, timeType, filters) {
         if (!showResults) { planning = false; return@LaunchedEffect }
-        raw = emptyList(); resolved = Moovit.Resolved(); error = null
+        raw = emptyList(); soon = SoonRoutes.Found(); resolved = Moovit.Resolved(); error = null
         if (fromLL == null || toLL == null) { planning = false; return@LaunchedEffect }
         if (metres(fromLL.first, fromLL.second, toLL.first, toLL.second) < TOO_CLOSE_M) {
             error = TOO_CLOSE; planning = false; return@LaunchedEffect
@@ -196,8 +200,19 @@ fun DirectionsOnline(model: KavModel) {
                 }
             }
             planning = false
+            // Leaving now: what "Later" would say is asked for alongside, for the routes in it that are
+            // worth knowing now. The list is shown without waiting for it.
+            val laterPlan = if (departAt == 0L && timeType == Moovit.TIME_DEPARTURE && uk.noammm.kav.Beta.flag(FLAG_SOON_ROUTES))
+                async(Dispatchers.IO) {
+                    runCatching {
+                        Moovit.planItineraries(
+                            s, fromLL, toLL, System.currentTimeMillis() + NUDGE_MS, timeType,
+                            routeTypes = routeTypesFor(filters), skipTaxi = ResultFilter.TAXI !in filters,
+                        )
+                    }
+                } else null
             StopPhotos.prefetchIds(raw.flatMap { t -> t.rides.flatMap { r -> r.options.flatMap { listOf(it.fromStop, it.toStop) } } })
-            resolved = withContext(Dispatchers.IO) { Moovit.hydrate(s, raw) }
+            resolved = withContext(Dispatchers.IO) { Moovit.hydrate(s, raw) { names -> if (isActive) resolved = names } }
             model.activeJourney?.takeIf { active -> raw.any { it === active.trip } }?.let {
                 model.activeJourney = it.copy(resolved = Moovit.Resolved(
                     it.resolved.lines + resolved.lines, it.resolved.stops + resolved.stops,
@@ -205,6 +220,28 @@ fun DirectionsOnline(model: KavModel) {
                     resolved.live + it.resolved.live, resolved.shapes + it.resolved.shapes,
                     it.resolved.pollSecs, it.resolved.patterns + resolved.patterns,
                 ))
+            }
+            laterPlan?.await()?.let { answer ->
+                val listed = raw
+                val pool = answer.getOrNull()?.laidOut().orEmpty() + res.itineraries
+                val maybe = SoonRoutes.candidates(listed, pool, System.currentTimeMillis() / 1000)
+                // Nothing here may cost the list that's already showing: a failure only means nothing is added.
+                val more = if (maybe.isEmpty()) null else withContext(Dispatchers.IO) { runCatching { Moovit.hydrate(s, maybe) }.getOrNull() }
+                if (more != null) {
+                    val all = resolved + more
+                    val found = SoonRoutes.pick(listed, filterResults(maybe, filters, all), all, System.currentTimeMillis() / 1000)
+                    if (found.all.isNotEmpty()) {
+                        resolved = all
+                        soon = found
+                        raw = SoonRoutes.placed(listed, found)
+                    }
+                }
+                // For judging the cut-offs: what Now had but left out, what Later had, and what was taken.
+                uk.noammm.kav.Beta.log("soon_routes", "now" to listed.size, "nowLeftOut" to res.itineraries.size - listed.size,
+                    "later" to answer.getOrNull()?.itineraries?.size, "error" to answer.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName },
+                    "maybe" to maybe.joinToString(" | ") { routeSummary(it) },
+                    "first" to soon.first.joinToString(" | ") { routeSummary(it) },
+                    "added" to soon.later.joinToString(" | ") { routeSummary(it) })
             }
             // Kav Beta: bike to the nearest stop of a line that gets you there, then ride.
             if (uk.noammm.kav.Beta.flag(FLAG_BIKE_TO_LINE) && timeType == Moovit.TIME_DEPARTURE && fromPlace !== busPlace) {
@@ -218,11 +255,7 @@ fun DirectionsOnline(model: KavModel) {
                     }
                     if (extra.isNotEmpty()) {
                         val more = withContext(Dispatchers.IO) { runCatching { Moovit.hydrate(s, extra) }.getOrNull() }
-                        if (more != null) resolved = Moovit.Resolved(
-                            resolved.lines + more.lines, resolved.stops + more.stops, resolved.routeTypes + more.routeTypes,
-                            resolved.live + more.live, resolved.shapes + more.shapes, resolved.pollSecs,
-                            resolved.patterns + more.patterns,
-                        )
+                        if (more != null) resolved = resolved + more
                         raw = raw + extra
                     }
                 }
@@ -297,6 +330,14 @@ fun DirectionsOnline(model: KavModel) {
             Sort.CHEAPEST -> kept.sortedWith(compareBy({ if (it.fare < 0) Int.MAX_VALUE else it.fare }, { it.durationMin }))
             Sort.LOWEST_CO2 -> kept.sortedWith(compareBy({ if (it.co2g < 0) Int.MAX_VALUE else it.co2g }, { it.durationMin }))
         }
+    }
+
+    // The heading over a card. Routes that set off a little later have their own, in Moovit's order; put
+    // in another order they mix with Moovit's suggestions, and go by the suggestions' heading.
+    fun heading(t: Moovit.Itinerary): String = when {
+        soon.all.none { it === t } -> plan.heading(t)
+        sort == Sort.RECOMMENDED && soon.later.any { it === t } -> T("Setting off a little later", "יוצאים קצת יותר מאוחר")
+        else -> raw.firstOrNull { it.rides.isNotEmpty() && soon.all.none { x -> x === it } }?.let { plan.heading(it) }.orEmpty()
     }
 
     LaunchedEffect(autoOpen, showResults, planning, shown.firstOrNull(), error) {
@@ -582,7 +623,7 @@ fun DirectionsOnline(model: KavModel) {
                         if (departAt == 0L) timeType = Moovit.TIME_DEPARTURE
                         nudgedAt = System.currentTimeMillis()
                     }
-                    ShiftButton(T("‹ Earlier", "› מוקדם יותר")) { nudge(-15 * 60_000L) }
+                    ShiftButton(T("‹ Earlier", "› מוקדם יותר")) { nudge(-NUDGE_MS) }
                     Spacer(Modifier.weight(1f))
                     Text(
                         (if (planning || shown.isEmpty()) {
@@ -601,7 +642,7 @@ fun DirectionsOnline(model: KavModel) {
                         ShiftButton(T("Now", "עכשיו")) { departAt = 0L; timeType = Moovit.TIME_DEPARTURE }
                     }
                     Spacer(Modifier.weight(1f))
-                    ShiftButton(T("Later ›", "מאוחר יותר ‹")) { nudge(15 * 60_000L) }
+                    ShiftButton(T("Later ›", "מאוחר יותר ‹")) { nudge(NUDGE_MS) }
                 }
             }
             when {
@@ -638,7 +679,7 @@ fun DirectionsOnline(model: KavModel) {
                 warm -> {
                     item(key = "warm") { Box(Modifier.padding(horizontal = K.gap3).padding(bottom = K.gap2)) { WarmBanner() } }
                     items(shown.size) { i ->
-                        Box(Modifier.padding(horizontal = K.gap3).padding(bottom = K.gap2).popIn(i, raw to "warm")) {
+                        Box(Modifier.padding(horizontal = K.gap3).padding(bottom = K.gap2).popIn(i, plan to "warm")) {
                             WarmCard(shown[i], resolved, warmest = i == 0) {
                                 uk.noammm.kav.Beta.log("warm_pick", "rank" to i, "outside" to Warm.outside(shown[i], resolved).total,
                                     "least" to Warm.outside(shown[0], resolved).total)
@@ -654,8 +695,8 @@ fun DirectionsOnline(model: KavModel) {
                 else -> {
                     items(shown.size) { i ->
                         Column(Modifier.padding(horizontal = K.gap3).then(if (Mv.on) Modifier.padding(top = K.gap3) else Modifier)) {
-                            val heading = plan.heading(shown[i])
-                            if (heading.isNotBlank() && (i == 0 || plan.heading(shown[i - 1]) != heading)) {
+                            val heading = heading(shown[i])
+                            if (heading.isNotBlank() && (i == 0 || heading(shown[i - 1]) != heading)) {
                                 Text(
                                     heading,
                                     style = if (Mv.on) DisplayItalic.copy(fontWeight = FontWeight.Medium) else DisplayItalic,
@@ -663,8 +704,11 @@ fun DirectionsOnline(model: KavModel) {
                                     modifier = Modifier.padding(start = K.gap1, top = K.gap3, bottom = if (Mv.on) K.gap2 else 2.dp),
                                 )
                             }
-                            Box(Modifier.popIn(i, raw to sort)) {
+                            // Keyed on the search, not the list: routes added to it a moment later don't replay it.
+                            Box(Modifier.popIn(i, plan to sort)) {
                                 ItineraryCard(shown[i], resolved, dest = toLL) {
+                                    if (soon.all.isNotEmpty()) uk.noammm.kav.Beta.log("soon_pick", "rank" to i,
+                                        "soon" to soon.all.any { it === shown[i] }, "route" to routeSummary(shown[i]))
                                     toPlace?.let { to -> Prefs.noteTripRoute(ctx, fromPlace, to, shown[i]) }
                                     open = OpenTrip(
                                         shown[i], resolved, fromPlace?.name ?: T("Current location", "המיקום הנוכחי"),
@@ -822,6 +866,9 @@ private fun whenLabel(departAt: Long, timeType: Int): String {
     }
 }
 
+
+/** One tap on "Earlier" or "Later". */
+private const val NUDGE_MS = 15 * 60_000L
 
 /** Kav Beta experiment: what Moovit's planner gives with its other route preferences. Logged only. */
 const val FLAG_ROUTE_VARIANTS = "route_variants"

@@ -607,6 +607,8 @@ object Moovit {
 
     /** A bus this long gone from the board belongs to an "Earlier" search, not to a list that's a few minutes old. */
     private const val EARLIER_S = 15 * 60L
+    /** A ride this far off isn't about the buses on the stop's live board now (see Resolved.ahead). */
+    private const val AHEAD_S = 60 * 60L
 
     enum class LegKind { WALK, WAIT, RIDE, TAXI, BIKE, OTHER }
 
@@ -1087,9 +1089,23 @@ object Moovit {
             // card's: the line's next buses are on the board, and every card boarding the line at this
             // stop must say the same about them.
             if (gone(ride) && (current.isEmpty() || earlier(ride.dep, planned, now))) return planned.sortedBy { it.timeUtc }
-            if (current.isNotEmpty()) return current
+            if (current.isNotEmpty() && !ahead(ride, current, now)) return current
             return planned.sortedBy { it.timeUtc }
         }
+
+        /**
+         * A ride over an hour off that the live board doesn't reach yet: the buses on it have all gone by
+         * then, so they aren't this ride's times. (A trip on the first 63 of the morning, 05:20, said
+         * "Leaves in 1 min", live, at 23:51: that was the night's last one.)
+         */
+        private fun ahead(ride: Leg, board: List<Departure>, now: Long): Boolean =
+            ride.dep > now + AHEAD_S && board.none { it.tripId == ride.tripId || it.timeUtc > ride.dep - EARLIER_S }
+
+        /** This and what's known in [more], its live times winning where both have one. */
+        operator fun plus(more: Resolved) = Resolved(
+            lines + more.lines, stops + more.stops, routeTypes + more.routeTypes, live + more.live,
+            shapes + more.shapes, pollSecs, patterns + more.patterns,
+        )
 
         /** An "Earlier" search: the ride left a good while ago and none of the times listed with it is still ahead. */
         private fun earlier(dep: Long, planned: List<Departure>, now: Long): Boolean =
@@ -1136,7 +1152,8 @@ object Moovit {
 
     }
 
-    fun hydrate(s: MoovitSession, list: List<Itinerary>): Resolved {
+    /** The lines and stops [list]'s cards name: every line number, colour and stop name on them. */
+    private fun namesIn(list: List<Itinerary>): Pair<Set<Int>, Set<Int>> {
         val lineIds = LinkedHashSet<Int>()
         val stopIds = LinkedHashSet<Int>()
         for (i in list) for (leg in i.legs) for (l in leg.options) {
@@ -1146,6 +1163,11 @@ object Moovit {
                 if (l.toStop > 0) stopIds.add(l.toStop)
             }
         }
+        return lineIds to stopIds
+    }
+
+    /** Looks those up. One that fails is left out, and asked again on a later refresh (refreshLive). */
+    private fun named(s: MoovitSession, lineIds: Collection<Int>, stopIds: Collection<Int>): Resolved {
         val lines = LinkedHashMap<Int, LineInfo>()
         val stops = LinkedHashMap<Int, StopInfo>()
         val types = LinkedHashMap<Int, Int>()
@@ -1161,11 +1183,22 @@ object Moovit {
         } finally {
             pool.shutdown()
         }
+        return Resolved(lines, stops, types)
+    }
+
+    /**
+     * Everything the cards of [list] show beyond the plan itself. [onNames] gets the line numbers and
+     * stop names as soon as they're in, before the live times: until then a card's buses have no number.
+     */
+    fun hydrate(s: MoovitSession, list: List<Itinerary>, onNames: ((Resolved) -> Unit)? = null): Resolved {
+        val (lineIds, stopIds) = namesIn(list)
+        val names = named(s, lineIds, stopIds)
+        onNames?.invoke(names)
 
         val boarding = list.flatMap { i -> i.legs.filter { it.kind == LegKind.WAIT || it.kind == LegKind.RIDE } }
             .flatMap { it.options }.map { it.fromStop }.filter { it > 0 }.distinct().take(40)
         val (live, poll) = try { stopArrivals(s, boarding) } catch (e: Exception) { emptyMap<ArrivalKey, Arrival>() to 20 }
-        return Resolved(lines, stops, types, live, shapesFor(s, list, live), poll, patternsFor(s, list, live))
+        return Resolved(names.lines, names.stops, names.routeTypes, live, shapesFor(s, list, live), poll, patternsFor(s, list, live))
             .also { learnTermini(s, list, it) }
     }
 
@@ -1299,7 +1332,12 @@ object Moovit {
         // is the best "when do I arrive" there is, better than the timetable or the phone's GPS.
         val boarding = (legs.map { it.fromStop } + legs.map { it.toStop }).filter { it > 0 }.distinct().take(40)
         val (live, poll) = try { stopArrivals(s, boarding) } catch (e: Exception) { return prev }
-        return Resolved(prev.lines, prev.stops, prev.routeTypes, live, shapesFor(s, list, live, prev.shapes), poll,
+        // A name that failed to load (a dropped connection) would otherwise stay blank as long as the list is open.
+        val (lineIds, stopIds) = namesIn(list)
+        val noLine = lineIds.filter { it !in prev.lines }
+        val noStop = stopIds.filter { it !in prev.stops }
+        val names = if (noLine.isEmpty() && noStop.isEmpty()) prev else prev + named(s, noLine, noStop)
+        return Resolved(names.lines, names.stops, names.routeTypes, live, shapesFor(s, list, live, prev.shapes), poll,
             patternsFor(s, list, live, prev.patterns)).also { learnTermini(s, list, it) }
     }
 

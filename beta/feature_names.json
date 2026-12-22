@@ -36,6 +36,10 @@
     "lime_parking": {
       "en": "Lime parking spots",
       "he": "חניות Lime"
+    },
+    "soon_routes": {
+      "en": "Later routes in Now",
+      "he": "מסלולים קרובים בעכשיו"
     }
   },
   "files": {
@@ -74,7 +78,8 @@
     "Scooter in Maps": "קורקינט ב-Google Maps",
     "Lime parking spots": "חניות Lime",
     "Route card departures": "יציאות בכרטיסי המסלול",
-    "Arrival time": "שעת ההגעה"
+    "Arrival time": "שעת ההגעה",
+    "Later routes in Now": "מסלולים קרובים בעכשיו"
   },
   "about": {
     "Ride time": {
@@ -156,6 +161,10 @@
     "Arrival time": {
       "en": "Arrive = your bus's live time plus the walk",
       "he": "שעת ההגעה: הזמן החי של האוטובוס שלכם ועוד ההליכה"
+    },
+    "Later routes in Now": {
+      "en": "Now also lists routes to set off for within 25 min",
+      "he": "גם מסלולים שיוצאים אליהם ב-25 הדקות הקרובות"
     }
   },
   "recommended": {

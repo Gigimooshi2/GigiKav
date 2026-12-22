@@ -9,5 +9,6 @@
   "change_destination": true,
   "warm_mode": true,
   "walk_recal": true,
-  "lime_parking": true
+  "lime_parking": true,
+  "soon_routes": true
 }

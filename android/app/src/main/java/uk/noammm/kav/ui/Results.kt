@@ -351,7 +351,8 @@ private fun MenuPill(label: String, onClick: () -> Unit) {
     }
 }
 
-private class DepLabel(val text: String, val dep: Moovit.Departure, val now: Boolean = false)
+/** [now]: under a minute off; [clock]: over an hour off, so [text] is the time of day, not minutes. */
+private class DepLabel(val text: String, val dep: Moovit.Departure, val now: Boolean = false, val clock: Boolean = false)
 
 private fun departLabels(deps: List<Moovit.Departure>, now: Long): Pair<List<DepLabel>, Boolean> {
     val next = deps.sortedBy { it.timeUtc }.filter { it.timeUtc >= now - 60 }.take(3)
@@ -362,7 +363,7 @@ private fun departLabels(deps: List<Moovit.Departure>, now: Long): Pair<List<Dep
         // "~": Kav's estimate from where the bus is, not Moovit's live time.
         val text = (if (d.estimated) "~" else "") + if (relative) (if (m <= 0) T("now", "עכשיו") else "$m")
                    else { allMinutes = false; hm.format(Date(d.timeUtc * 1000)) }
-        DepLabel(text, d, now = relative && m <= 0)
+        DepLabel(text, d, now = relative && m <= 0, clock = !relative)
     }
     return out to allMinutes
 }
@@ -788,11 +789,15 @@ internal fun DepartureLine(it: Moovit.Itinerary, r: Moovit.Resolved, now: Long) 
     val lead = labels.firstOrNull()?.dep
     Text(
         buildAnnotatedString {
-            // "Leaves now", or "Leaves now, then in 15, 36 mins": never "in now mins".
+            // "Leaves now", or "Leaves now, then in 15, 36 mins": never "in now mins". And "Leaves at 05:21".
             val leavesNow = labels.firstOrNull()?.now == true
+            val atClock = labels.firstOrNull()?.clock == true
             if (labels.isNotEmpty()) {
                 withStyle(SpanStyle(color = K.dim)) {
-                    append(if (leavesNow) T("Leaves ", "יציאה ") else T("Leaves in ", "יציאה בעוד "))
+                    append(
+                        if (leavesNow) T("Leaves ", "יציאה ") else if (atClock) T("Leaves at ", "יציאה בשעה ")
+                        else T("Leaves in ", "יציאה בעוד "),
+                    )
                 }
                 if (lead != null && depMark(lead) != DepMark.NONE) appendInlineContent(MARK, "·")
             }
