@@ -54,7 +54,7 @@ internal object ChangeDestination {
         val me = fix?.takeIf { it.isFresh(now) && it.aboard(shape) }?.let { alongPath(it.lat, it.lon, shape) }
             ?: bus?.takeIf { it.hasLocation && distanceToPath(it.lat, it.lon, shape) < 80 }?.let { alongPath(it.lat, it.lon, shape) }
             ?: if (ride.arr > ride.dep) ((now - ride.dep).toDouble() / (ride.arr - ride.dep)).coerceIn(0.0, 1.0) * len else 0.0
-        val eta = rideEta(ride, fix, now, r) ?: ride.arr
+        val eta = getOff(ride, fix, now, r).at
         val pace = if (len - me > 50) (eta - now).coerceAtLeast(30).toDouble() / (len - me) else 0.0   // seconds per metre
         val line = ride.shortName.ifBlank { r.line(ride.lineId)?.number.orEmpty() }
         // The first stop still ahead with time to spare (the last one of the ride if that's all there is).

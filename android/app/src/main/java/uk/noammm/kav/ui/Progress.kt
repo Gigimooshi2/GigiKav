@@ -377,8 +377,48 @@ internal fun rideTimeStale(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Res
     myBus(ride, fix, now, r)?.staleTime == true
 
 /**
- * Final arrival, nudged by what's known live: on a bus, the GPS-estimated get-off time; before
- * boarding, how late (or early) the next bus is running. Returns (time, adjusted-live).
+ * When you get off a ride. [timetable]: nothing better than the plan's timetable is known, so it must
+ * be shown as planned; otherwise it follows your bus or you. [rough]: shown with "~".
+ */
+internal class GetOff(val at: Long, val timetable: Boolean, val rough: Boolean)
+
+/** A time that's only the plan's, named so next to live ones ("planned 16:25"). */
+internal fun plannedTime(at: Long): String =
+    java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at * 1000)).let { T("planned $it", "מתוכנן $it") }
+
+/** Per planned trip: the get-off time when GPS last placed you on the ride, and whether by a bus Moovit follows. */
+private object Seen {
+    class Last(val eta: Long, val bus: Boolean)
+    val last = java.util.concurrent.ConcurrentHashMap<Long, Last>()
+}
+
+/**
+ * When you get off the ride you're on: the only answer, for its minutes, the time at its last stop,
+ * the header, the floating window, the notification and the alerts. (On the 390 on 23 Dec 2026, on a
+ * bus running before the planned one: "115 min" and "arrive 15:01" were worked out from where the
+ * phone was, and the last stop still gave the planned bus's 16:25.)
+ */
+internal fun getOff(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?): GetOff {
+    val eta = rideEta(ride, fix, now, r)
+    val placed = fix != null && fix.isFresh(now) && fix.aboard(ride.shape)
+    if (placed && eta != null) Seen.last[ride.tripId] = Seen.Last(eta, myBus(ride, fix, now, r)?.realBus == true)
+    // Lost sight of you (no signal on the way): the time from when you were last placed still holds.
+    // Without it, a bus Moovit doesn't follow would jump to the planned one's time, hours off.
+    val seen = Seen.last[ride.tripId]?.takeIf { !placed && it.eta > now }
+    if (seen != null && (eta == null || !seen.bus)) return GetOff(seen.eta, timetable = false, rough = true)
+    if (eta != null) return GetOff(eta, timetable = false, rough = rideTimeStale(ride, fix, now, r))
+    return GetOff(ride.arr, timetable = true, rough = true)
+}
+
+/**
+ * The rest of a trip in progress: when you get off each ride still ahead ([offs], by step, the one
+ * you're on included), when you [arrive], and whether that's more than the plan's word ([live]).
+ */
+internal class TripTimes(val offs: Map<Int, GetOff>, val arrive: Long, val live: Boolean)
+
+/**
+ * Follows the trip from step [index] to the door, each ride starting when the one before (and the
+ * walk) lets you: the bus you're on by where it or you are, then the buses you'll catch.
  *
  * The plan's times (trip.arr, the walk after a ride) belong to the plan's own bus, [Step.Ride.ride];
  * the bus you're taking may be another of the ride's options with its own times (boardingChoice:
@@ -388,47 +428,62 @@ internal fun rideTimeStale(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Res
  * time, however much later than the plan's own it runs: "arrive 10:10" at 10:08 with 10 minutes
  * of ride and 7 of walking left, on the 601, 21 Dec 2026.)
  */
-internal fun liveArrival(steps: List<Step>, index: Int, journey: ActiveJourney, fix: Fix?, now: Long): Pair<Long, Boolean> {
+internal fun tripTimes(steps: List<Step>, index: Int, journey: ActiveJourney, fix: Fix?, now: Long): TripTimes {
     val planned = journey.trip.arr
-    val step = steps.getOrNull(index) ?: return planned to false
     val r = journey.resolved
-    if (step is Step.Ride) {
-        val ride = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0).first
-        val eta = rideEta(ride, fix, now, r)
-        val nextWait = (index + 1 until steps.size).firstOrNull { steps[it] is Step.Wait }
-        if (nextWait == null) {
-            // The last ride: you arrive when this bus gets there plus what the plan has after it (the
-            // walk), however early that is (you may be on an earlier bus than the planned one).
-            val after = afterRide(planned, step.ride)
-            if (eta != null) return eta + after to true
-            // Nothing live: this bus's timetable, but never sooner than the walk still to do.
-            return maxOf(planned + optionShift(step.ride, ride), now + after) to false
+    val offs = LinkedHashMap<Int, GetOff>()
+    var ready = now
+    // Whether [ready] is really when you'll be there: not before you've set off (the plan is still to
+    // leave at its time), nor after a taxi or a bike (their time isn't counted in it).
+    var sure = true
+    for (i in index.coerceAtLeast(0)..steps.lastIndex) when (val step = steps[i]) {
+        is Step.Walk -> ready += 60L * (if (i == index) walkLeft(step.leg, fix, now).second else step.leg.minutes)
+        is Step.Ride -> {
+            val (ride, wait) = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0)
+            val off = if (i == index) getOff(ride, fix, now, r) else {
+                // The bus you'll catch (the one the cards and the floating window show), taking as long
+                // as the planned one. A bus doesn't leave before its own time, so that's not believed;
+                // a different, earlier bus can be hours ahead of the planned one.
+                val dep = catchDeparture(r, ride, wait, now, ready)
+                // Gone by the time you're there and no later one known: the next leaves then at the earliest.
+                val missed = dep.timeUtc < ready - 60
+                val shift = (if (missed) ready else dep.timeUtc) - ride.dep
+                val other = dep.tripId != ride.tripId
+                GetOff(
+                    ride.arr + if (other && sure) shift else shift.coerceAtLeast(-120),
+                    timetable = !missed && !dep.live && !dep.estimated, rough = missed,
+                )
+            }
+            offs[i] = off
+            ready = maxOf(ready, off.at)
         }
-        if (eta == null) return planned to false
-        // A change ahead: you arrive by the connection you'll actually make once this bus gets you
-        // there (a later one if this bus is late for the planned one), the one the floating window names.
-        val w = steps[nextWait] as Step.Wait
-        val (ride2, wait2) = boardingChoice(w.ride, w.wait, journey.chosen[w.legIndex] ?: 0)
-        val dep = catchDeparture(r, ride2, wait2, now, readyAt(steps, index, fix, now, journey))
-        return planned + optionShift(w.ride, ride2) + (dep.timeUtc - ride2.dep).coerceAtLeast(-120) to true
+        is Step.Start, is Step.Taxi, is Step.Cycle -> sure = false
+        else -> {}
     }
-    val next = (index until steps.size).firstOrNull { steps[it] is Step.Wait } ?: return planned to false
-    val w = steps[next] as Step.Wait
-    val (ride, wait) = boardingChoice(w.ride, w.wait, journey.chosen[w.legIndex] ?: 0)
-    // The bus you'll catch (the same one the cards and the floating window show), not just the planned trip.
-    val dep = catchDeparture(r, ride, wait, now, readyAt(steps, index, fix, now, journey))
-    val viaOption = planned + optionShift(w.ride, ride)
-    if (!dep.live && !dep.estimated && dep.tripId == ride.tripId) return viaOption to false
-    return viaOption + (dep.timeUtc - ride.dep).coerceAtLeast(-120) to (dep.live || dep.estimated)
+    val last = offs.keys.maxOrNull()
+    // You arrive when the last bus gets you off plus what the plan has after it (the walk), and never
+    // sooner than that walk from now.
+    if (last != null) return TripTimes(
+        offs, maxOf(offs.getValue(last).at, now) + afterRide(planned, (steps[last] as Step.Ride).ride),
+        live = offs.values.any { !it.timetable },
+    )
+    // No bus left. There already: not the plan's time if that's still to come.
+    if (steps.getOrNull(index) is Step.Arrive) return TripTimes(offs, minOf(planned, now), live = false)
+    // The last walk: what's left of it (the plan's time is the planned bus's, which may not be yours).
+    if (index >= 0 && steps.drop(index).all { it is Step.Walk || it is Step.Arrive }) {
+        val placed = fix?.isFresh(now) == true
+        return TripTimes(offs, if (!placed && planned in now..ready) planned else ready, live = placed)
+    }
+    return TripTimes(offs, planned, live = false)
 }
+
+/** When you arrive, by [tripTimes]: (time, whether it's live). */
+internal fun liveArrival(steps: List<Step>, index: Int, journey: ActiveJourney, fix: Fix?, now: Long): Pair<Long, Boolean> =
+    tripTimes(steps, index, journey, fix, now).let { it.arrive to it.live }
 
 /** What the plan has left once you get off its [leg]: the walk to the door, or the rest of the trip. */
 private fun afterRide(planned: Long, leg: Moovit.Leg): Long =
     if (leg.arr > 0) (planned - leg.arr).coerceAtLeast(0) else 0
-
-/** How much later (or earlier) than the plan's own bus ([leg]) the [option] you're taking gets you off. */
-private fun optionShift(leg: Moovit.Leg, option: Moovit.Leg): Long =
-    if (leg.arr > 0 && option.arr > 0) option.arr - leg.arr else 0
 
 
 /*
@@ -442,7 +497,7 @@ internal fun minsUp(t: Long, now: Long): Long = ((t - now + 59) / 60).coerceAtLe
 
 /**
  * When you can be at the boarding stop of the next wait after step [index]: the rest of the ride
- * you're on (your bus's live time, see rideEta), plus the walking still to do.
+ * you're on (see getOff), plus the walking still to do.
  */
 internal fun readyAt(steps: List<Step>, index: Int, fix: Fix?, now: Long, journey: ActiveJourney? = null): Long {
     // On a ride, the next wait is the one after it; on a wait step, it's this one (you're there).
@@ -453,7 +508,7 @@ internal fun readyAt(steps: List<Step>, index: Int, fix: Fix?, now: Long, journe
         is Step.Ride -> {
             val ride = boardingChoice(st.ride, st.wait, journey?.chosen?.get(st.legIndex) ?: 0).first
             // Still riding: you can't be at the next stop before this bus gets you off.
-            t = maxOf(t, (if (i == index) rideEta(ride, fix, now, journey?.resolved) else null) ?: ride.arr)
+            t = maxOf(t, if (i == index) getOff(ride, fix, now, journey?.resolved).at else ride.arr)
         }
         is Step.Walk -> t += 60L * (if (i == index) walkLeft(st.leg, fix, now).second else st.leg.minutes)
         else -> {}
@@ -485,21 +540,18 @@ internal fun stopsLeft(ride: Moovit.Leg, names: Map<Int, Moovit.StopInfo>, r: Mo
     val aboard = fix?.let { it.isFresh(now) && it.aboard(ride.shape) } == true
     val progress = if (aboard) stopsProgress(ride, names, myBus(ride, fix, now, r) ?: r.arrival(ride), fix, now) else -1f
     if (progress >= 1f) return (n - progress.toInt()).coerceIn(0, n - 1)
-    val eta = rideEta(ride, fix, now, r)
-    if (eta != null && ride.arr > ride.dep && now >= ride.dep)
-        return kotlin.math.ceil((eta - now).toDouble() / (ride.arr - ride.dep) * (n - 1)).toInt().coerceIn(0, n - 1)
+    val off = getOff(ride, fix, now, r)
+    if (!off.timetable && ride.arr > ride.dep)
+        return kotlin.math.ceil((off.at - now).toDouble() / (ride.arr - ride.dep) * (n - 1)).toInt().coerceIn(0, n - 1)
     return n - 1
 }
 
 /**
- * Minutes left on [ride] for the ride card and the floating window alike: (minutes, or -1 when
- * unknown) and whether it's only the timetable's word or Kav's guess (shown with "~").
+ * Minutes left on [ride] for the ride card and the floating window alike, by [getOff]: (minutes, or -1
+ * when the timetable says you're already there) and whether it's only the timetable's word or Kav's
+ * guess (shown with "~").
  */
 internal fun rideMinsLeft(ride: Moovit.Leg, fix: Fix?, now: Long, r: Moovit.Resolved?): Pair<Int, Boolean> {
-    rideEta(ride, fix, now, r)?.let { return minsUp(it, now).toInt() to rideTimeStale(ride, fix, now, r) }
-    return when {
-        now >= ride.arr -> -1            // the timetable says you're already there: don't claim "0 min"
-        now >= ride.dep -> minsUp(ride.arr, now).toInt()
-        else -> ride.minutes             // on the ride step before the planned bus is due: the ride's length
-    } to true
+    val off = getOff(ride, fix, now, r)
+    return (if (off.timetable && now >= off.at) -1 else minsUp(off.at, now).toInt()) to off.rough
 }

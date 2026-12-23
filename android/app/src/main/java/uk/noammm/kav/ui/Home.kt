@@ -352,6 +352,7 @@ private fun JourneyCard(model: KavModel, journey: ActiveJourney, onResume: () ->
                     .padding(horizontal = K.gap3, vertical = K.gap2),
             )
         }
+        val times = remember(journey, steps, current, model.fix, now) { tripTimes(steps, current, journey, model.fix, now) }
         val ceiling = with(LocalDensity.current) { 230.dp.roundToPx() }
         val pageHeights = remember(steps) { mutableStateMapOf<Int, Int>() }
         HorizontalPager(
@@ -364,7 +365,7 @@ private fun JourneyCard(model: KavModel, journey: ActiveJourney, onResume: () ->
         ) { page ->
             Box(Modifier.fillMaxWidth().onSizeChanged { pageHeights[page] = it.height }.animateContentSize()) {
                 StepCard(steps[page], journey.resolved, active = page == current, now = now, chosen = journey.chosen,
-                    fix = model.fix,
+                    fix = model.fix, stepIndex = page, times = times,
                     onChoose = { leg, option ->
                         model.activeJourney?.takeIf { it.trip === journey.trip }
                             ?.let { model.activeJourney = it.copy(chosen = it.chosen + (leg to option)) }

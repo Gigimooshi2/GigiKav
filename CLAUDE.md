@@ -12,7 +12,8 @@ No ads, no account, no tracking. Hebrew and English, right-to-left in Hebrew.
   stop and trip, `shapes`, `stops`, `patterns`); `Arrival` is Moovit's record of one bus at one stop;
   `Departure` its time and state. `data/Net.kt` is the bundled national timetable (stops, lines, trips).
 - `ui/Navigate.kt`: the trip screen: `StepCard` (walk / wait / ride cards), `NavigateMap`.
-- `ui/Progress.kt`: the shared trip maths. `myBus`, `rideEta`, `liveArrival`, `stopsLeft`,
+- `ui/Progress.kt`: the shared trip maths. `tripTimes` (each get-off time still ahead and the arrival),
+  `getOff` (the ride you're on), `myBus`, `rideEta`, `liveArrival`, `stopsLeft`,
   `catchDeparture`, `readyAt`, `walkLeft`, `minsUp`. Every surface (cards, header, floating window
   `ui/Pip.kt`, notification `TripNotice.kt`, alerts) must use these, never its own copy. Rounding:
   a bus leaving rounds down ("now" under a minute); getting off / arriving rounds up.
