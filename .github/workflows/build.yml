@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --quiet --unshallow origin || git fetch --quiet origin
-          git fetch --quiet origin main:refs/remotes/origin/main
+          git fetch --quiet origin main:refs/remotes/origin/main 'refs/tags/v*:refs/tags/v*'
           gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq '.[]' | jq -s '.' > "$RUNNER_TEMP/releases.json"
           mkdir -p features
           python3 tools/beta_features.py --releases "$RUNNER_TEMP/releases.json" --this-beta ${{ github.run_number }} > features/beta-features.json

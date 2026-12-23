@@ -10,10 +10,14 @@ names and which features are recommended for prod ("ready": the widget lists tho
   - "code": changes on the beta branch that main doesn't have (git log origin/main..HEAD). Each
     belongs to a feature: the "Feature: <name>" trailer of its commit message, else the name given
     for its id in feature_names.json, else its title cut down to a few words. Commits of one feature
-    are one row. They leave the list when the beta is merged to main.
+    are one row. They leave the list when the beta is merged to main, or when a release takes just
+    some features: their commits copied to main with "git cherry-pick -x", which notes the original.
   - "switch": features whose code is in main too but only run on the beta channel: a Kav Beta switch
     used as Beta.flag(...) in main's code, or a beta-channel-only file. They leave the list when main
     ships them (Beta.shipped, or no switch at all).
+
+"released" is the other side of it: the features the latest prod release brought (its commits since
+the release before it), except those with newer changes still on the list above.
 
 Names are short on purpose (2-4 words). Under each the widget shows "about": what the feature does
 in one short line, also kept by hand in feature_names.json (by name; a feature with none has no
@@ -63,17 +67,35 @@ def main():
         t = re.split(r"\s*[:(]|\s+-\s+", t)[0].strip()
         return " ".join(t.split()[:4]) or title
 
+    fmt = "%H%x09%s%x09%(trailers:key=Feature,valueonly,separator=%x2C)"
+    def commits(rng):
+        for line in git("log", "--no-merges", f"--format={fmt}", rng, "--", "android", "relay").splitlines():
+            sha, title, trailer = (line.split("\t") + ["", ""])[:3]
+            yield sha, title, trailer
+    # Commits main took one by one: main's copy -> the beta's original.
+    copied = {}
+    for block in git("log", "--no-merges", "--format=%x00%H%n%B", a.main).split("\0")[1:]:
+        sha, _, body = block.partition("\n")
+        m = re.findall(r"^\(cherry picked from commit ([0-9a-f]{40})\)$", body, re.M)
+        if m:
+            copied[sha] = m[-1]
+    def feature(sha, title, trailer):
+        sha = copied.get(sha, sha)
+        return trailer.split(",")[0].strip() or next((v for k, v in names.get("commits", {}).items() if sha.startswith(k)), "") or short(title)
+    def both(name):
+        return {"en": name, "he": names.get("hebrew", {}).get(name, name)}
+
     items = []
     # 1. Only on the beta branch, gathered by feature.
     only_beta = set()
     features = {}
-    fmt = "%H%x09%s%x09%(trailers:key=Feature,valueonly,separator=%x2C)"
-    for line in git("log", "--no-merges", f"--format={fmt}", f"{a.main}..{a.head}", "--", "android", "relay").splitlines():
-        sha, title, trailer = (line.split("\t") + ["", ""])[:3]
+    for sha, title, trailer in commits(f"{a.main}..{a.head}"):
+        if sha in copied.values():
+            continue   # main has its copy
         only_beta.add(sha)
-        name = trailer.split(",")[0].strip() or next((v for k, v in names.get("commits", {}).items() if sha.startswith(k)), "") or short(title)
+        name = feature(sha, title, trailer)
         n = since(sha)
-        f = features.setdefault(name, {"kind": "code", "name": {"en": name, "he": names.get("hebrew", {}).get(name, name)}, "betas": []})
+        f = features.setdefault(name, {"kind": "code", "name": both(name), "betas": []})
         if n:
             f["betas"].append(n)
     for f in features.values():
@@ -115,10 +137,24 @@ def main():
         if about:
             i["about"] = about
     items.sort(key=lambda i: (-(i.get("until") or i["since"] or 0), i["kind"], i["name"]["en"]))
+
+    # What the latest prod release brought. No tags to compare (a shallow clone): left out.
+    tags = sorted((r["tag_name"] for r in rel if not r.get("prerelease") and not r.get("draft") and re.fullmatch(r"v2\.0\.\d+", r.get("tag_name", ""))),
+                  key=lambda t: int(t.rsplit(".", 1)[1]))[-2:]
+    released = []
+    if len(tags) == 2 and all(subprocess.run(["git", "rev-parse", "-q", "--verify", t + "^{commit}"], capture_output=True).returncode == 0 for t in tags):
+        listed = {i["name"]["en"] for i in items}
+        for name in dict.fromkeys(feature(*c) for c in commits(f"{tags[0]}..{tags[1]}")):
+            if name in listed:
+                continue
+            row = {"name": both(name)}
+            if names.get("about", {}).get(name):
+                row["about"] = names["about"][name]
+            released.append(row)
     json.dump({
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "prod": prod, "beta": f"beta-2.0.{a.this_beta}" if a.this_beta else (f"beta-2.0.{betas[-1][0]}" if betas else ""),
-        "items": items,
+        "items": items, "released": released,
     }, sys.stdout, ensure_ascii=False, indent=1)
 
 if __name__ == "__main__":

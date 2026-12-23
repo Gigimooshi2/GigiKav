@@ -44,7 +44,8 @@ import java.util.concurrent.TimeUnit
  * hour and on a tap. So it always has a list, and follows each new beta, and each merge to prod, by itself.
  *
  * Two sections: the features recommended for prod first (the list's "ready", the one thing in it
- * decided by hand, in beta/feature_names.json), then the ones still in beta.
+ * decided by hand, in beta/feature_names.json), then the ones still in beta. Under them, what the
+ * latest prod release brought, so a feature that left the list can be seen to have shipped.
  * In the widget list only while the beta channel is on.
  */
 class BetaFeaturesWidget : AppWidgetProvider() {
@@ -226,12 +227,14 @@ class BetaFeaturesWidget : AppWidgetProvider() {
             // "ready" marks and is shown as it was, in one piece.
             val split = rows.any { it.has("ready") }
             val ready = rows.filter { it.optBoolean("ready") }
+            val shipped = d?.optJSONArray("released")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
             val sections: List<Pair<String?, List<JSONObject>>> =
                 if (!split) listOf(null to rows)
                 else listOf(
                     T("Recommended for prod · ${ready.size}", "מומלץ לגרסה הרגילה · ${ready.size}") to ready,
                     (rows - ready.toSet()).let { T("Still in beta · ${it.size}", "נשאר בבטא · ${it.size}") to it },
-                )
+                ) + (if (shipped.isEmpty()) emptyList()
+                    else listOf(d?.optString("prod").orEmpty().let { T("Now in prod · $it", "עכשיו בגרסה הרגילה · $it") } to shipped))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val list = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(2)
                 var id = 0L
