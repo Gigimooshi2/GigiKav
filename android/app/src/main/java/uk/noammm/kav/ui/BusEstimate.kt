@@ -2,7 +2,7 @@ package uk.noammm.kav.ui
 
 import uk.noammm.kav.data.Moovit
 
-/** Kav Beta experiment: draw live buses where they should be now, not where they last reported. */
+/** Draw live buses where they should be now, not where they last reported. Shipped; the beta can switch it off. */
 const val FLAG_BUS_ESTIMATE = "bus_estimate"
 
 /**
@@ -14,7 +14,8 @@ const val FLAG_BUS_ESTIMATE = "bus_estimate"
  * The bus you're riding is simply drawn where you are (see Navigate): your GPS is fresher than its own.
  *
  * Kav Beta logs how far the reported and the estimated positions turn out to be from the bus's
- * next sample ("bus_est"), so the two can be compared before this ships.
+ * next sample ("bus_est"). That comparison is why it shipped: over 2,543 samples in 10 days the
+ * median error fell from 120 m to 75 m (p90 360 m to 228 m).
  */
 object BusEstimate {
     private const val MAX_AGE_S = 180L
@@ -25,7 +26,7 @@ object BusEstimate {
     // position; capped at 200 m, median 80 m (raw 120 m), p90 200 m (raw 359 m), 3% 200 m+ worse.
     private const val MAX_FORWARD_M = 200.0
 
-    val on: Boolean get() = uk.noammm.kav.Beta.flag(FLAG_BUS_ESTIMATE)
+    val on: Boolean get() = uk.noammm.kav.Beta.shipped(FLAG_BUS_ESTIMATE)
 
     /** Where the bus was at its sample, how fast Moovit expects it to go, and how far it can go. */
     class Track(
