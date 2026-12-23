@@ -112,7 +112,7 @@ fun TripDetailScreen(
                 onExit = { navigating = false; planFromNavigation = false },
                 onPlan = { navigating = false; planFromNavigation = true },
             )
-            else -> TripDetailBody(trip, r, fromLabel, toLabel, onBack = ::leavePlan,
+            else -> TripDetailBody(trip, r, rememberPlanTimes(model, trip), fromLabel, toLabel, onBack = ::leavePlan,
                 onTrack = { leg, stopId -> tracking = leg to stopId },
                 onStart = { navigating = true; planFromNavigation = false; onStart() },
                 onShift = onShift, shifting = shifting, active = active)
@@ -124,10 +124,49 @@ fun TripDetailScreen(
     }
 }
 
+/**
+ * The same times as the trip screen's header and cards, for the plan of a trip in progress, the
+ * get-off ones by leg; null when it isn't running (then every time on the plan is the plan's).
+ */
+@Composable
+private fun rememberPlanTimes(model: KavModel, trip: Moovit.Itinerary): TripTimes? {
+    val journey = model.activeJourney?.takeIf { it.trip === trip } ?: return null
+    val now by produceState(System.currentTimeMillis() / 1000) {
+        while (true) { kotlinx.coroutines.delay(5_000); value = System.currentTimeMillis() / 1000 }
+    }
+    val steps = remember(trip, uk.noammm.kav.WalkRecal.version) { buildSteps(trip, journey.fromLabel, journey.toLabel) }
+    val index = model.journeyStep.coerceIn(0, steps.lastIndex)
+    val fix = model.fix
+    return remember(journey, steps, index, fix, now) {
+        val t = tripTimes(steps, index, journey, fix, now)
+        TripTimes(t.offs.mapKeys { (i, _) -> (steps[i] as Step.Ride).legIndex }, t.arrive, t.live)
+    }
+}
+
+/** "Arrive at 15:01 (planned 16:32)": as the trip is going, and what the plan said when that's different. */
+private fun arriveLine(trip: Moovit.Itinerary, times: TripTimes?): String {
+    val plan = hm.format(Date(trip.arr * 1000))
+    val at = times?.let { hm.format(Date(it.arrive * 1000)) } ?: plan
+    return T("Arrive at $at", "הגעה ב-$at") + if (at != plan) " (${plannedTime(trip.arr)})" else ""
+}
+
+/** A time on the plan: [tag] under it says it's only planned, or what was planned when [live] moved it. */
+private class PlanTime(val text: String, val live: Boolean = false, val tag: String? = null)
+
+/** [running]: the trip is in progress, so times that are only the plan's are marked. */
+private fun planTime(planned: Long, off: GetOff?, running: Boolean): PlanTime {
+    val plan = hm.format(Date(planned * 1000))
+    if (off == null || off.timetable) return PlanTime(
+        off?.let { hm.format(Date(it.at * 1000)) } ?: plan, tag = T("planned", "מתוכנן").takeIf { running })
+    val at = hm.format(Date(off.at * 1000))
+    return PlanTime((if (off.rough) "~" else "") + at, live = !off.rough, tag = plannedTime(planned).takeIf { at != plan })
+}
+
 @Composable
 private fun TripDetailBody(
     trip: Moovit.Itinerary,
     r: Moovit.Resolved,
+    times: TripTimes?,
     fromLabel: String,
     toLabel: String,
     onBack: () -> Unit,
@@ -139,7 +178,7 @@ private fun TripDetailBody(
 ) {
     val taxiOnly = trip.legs.any { it.kind == Moovit.LegKind.TAXI } &&
         trip.legs.none { it.kind == Moovit.LegKind.RIDE }
-    if (Mv.on) return MvTripDetail(trip, r, fromLabel, toLabel, onBack, onTrack, onStart, onShift, shifting, active, taxiOnly)
+    if (Mv.on) return MvTripDetail(trip, r, times, fromLabel, toLabel, onBack, onTrack, onStart, onShift, shifting, active, taxiOnly)
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -162,7 +201,7 @@ private fun TripDetailBody(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(bottom = LocalBottomBarInset.current)) {
             RouteMap(trip, r, modifier = Modifier.padding(horizontal = K.gap3, vertical = K.gap2))
-            Summary(trip, r)
+            Summary(trip, r, times)
             if (onShift != null) Row(
                 Modifier.fillMaxWidth().padding(horizontal = K.gap3, vertical = K.gap2),
                 verticalAlignment = Alignment.CenterVertically,
@@ -178,7 +217,7 @@ private fun TripDetailBody(
                 ShiftButton(T("Later ›", "מאוחר יותר ‹")) { onShift(1) }
             }
             Spacer(Modifier.height(K.gap3))
-            Timeline(trip, r, fromLabel, toLabel, onTrack)
+            Timeline(trip, r, times, fromLabel, toLabel, onTrack)
             Spacer(Modifier.height(K.gap8))
         }
     }
@@ -192,6 +231,7 @@ private fun TripDetailBody(
 private fun MvTripDetail(
     trip: Moovit.Itinerary,
     r: Moovit.Resolved,
+    times: TripTimes?,
     fromLabel: String,
     toLabel: String,
     onBack: () -> Unit,
@@ -209,7 +249,7 @@ private fun MvTripDetail(
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             RouteMap(trip, r, modifier = Modifier)
-            Summary(trip, r)
+            Summary(trip, r, times)
             if (onShift != null) Row(
                 Modifier.fillMaxWidth().background(K.surface1).padding(horizontal = K.gap3, vertical = K.gap2),
                 verticalAlignment = Alignment.CenterVertically,
@@ -225,7 +265,7 @@ private fun MvTripDetail(
                 ShiftButton(T("Later ›", "מאוחר יותר ‹")) { onShift(1) }
             }
             Spacer(Modifier.height(K.gap3))
-            Timeline(trip, r, fromLabel, toLabel, onTrack)
+            Timeline(trip, r, times, fromLabel, toLabel, onTrack)
             Spacer(Modifier.height(K.gap5))
         }
         Column(Modifier.fillMaxWidth().background(K.surface1).padding(bottom = LocalBottomBarInset.current)) {
@@ -245,13 +285,13 @@ private fun MvTripDetail(
 }
 
 @Composable
-private fun Summary(trip: Moovit.Itinerary, r: Moovit.Resolved) {
+private fun Summary(trip: Moovit.Itinerary, r: Moovit.Resolved, times: TripTimes?) {
     if (Mv.on) return Column(Modifier.fillMaxWidth().background(K.surface1).padding(K.gap4)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(dur((trip.arr - trip.dep).toInt()), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = K.text)
             Spacer(Modifier.width(K.gap2))
             Text(
-                T("Arrive at ${hm.format(Date(trip.arr * 1000))}", "הגעה ב-${hm.format(Date(trip.arr * 1000))}") +
+                arriveLine(trip, times) +
                     (if (trip.fare >= 0) " • " + "%s%.2f".format(trip.currency, trip.fare / 100.0) else ""),
                 fontSize = 14.sp, color = K.dim, modifier = Modifier.padding(bottom = 3.dp),
             )
@@ -290,7 +330,7 @@ private fun Summary(trip: Moovit.Itinerary, r: Moovit.Resolved) {
         )
         Spacer(Modifier.height(K.gap1))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(K.gap3), verticalArrangement = Arrangement.spacedBy(K.gap1)) {
-            Text(T("Arrives ${hm.format(Date(trip.arr * 1000))}", "הגעה ב-${hm.format(Date(trip.arr * 1000))}"), fontSize = 14.sp, color = K.muted)
+            Text(arriveLine(trip, times), fontSize = 14.sp, color = K.muted)
             if (trip.fare >= 0) {
                 Text("%s%.2f".format(trip.currency, trip.fare / 100.0), fontSize = 14.sp, color = K.muted)
             }
@@ -370,6 +410,7 @@ private fun TripStrip(trip: Moovit.Itinerary, r: Moovit.Resolved) {
 private fun Timeline(
     trip: Moovit.Itinerary,
     r: Moovit.Resolved,
+    times: TripTimes?,
     fromLabel: String,
     toLabel: String,
     onTrack: (Moovit.Leg, Int) -> Unit,
@@ -432,7 +473,7 @@ private fun Timeline(
                         Rail(Mark.STOP, walk, ride, tint) {
                             StopRowDetail(
                                 board?.name ?: T("Board here", "עלייה כאן"), board?.code,
-                                hm.format(Date(l.dep * 1000)), mode,
+                                planTime(l.dep, null, times != null), mode,
                                 platform = r.platform(l, wait),
                                 stopId = l.fromStop,
                             )
@@ -453,10 +494,12 @@ private fun Timeline(
                         Rail(Mark.STOP, ride, Seg(tintOf(next)), tintOf(next)) {
                             StopRowDetail(
                                 alight?.name ?: T("Change here", "החלפה כאן"), alight?.code,
-                                hm.format(Date(next.dep * 1000)), legMode(next, r),
+                                planTime(next.dep, null, times != null), legMode(next, r),
                                 platform = r.platform(next, nextWait),
                                 stopId = l.toStop,
-                                note = T("Change here · you arrive ${hm.format(Date(l.arr * 1000))}", "החלפה כאן · מגיעים ב-${hm.format(Date(l.arr * 1000))}"),
+                                note = planTime(l.arr, times?.offs?.get(i), times != null).let { t ->
+                                    T("Change here · you arrive ${t.text}", "החלפה כאן · מגיעים ב-${t.text}") + (t.tag?.let { " ($it)" } ?: "")
+                                },
                             )
                             Spacer(Modifier.height(K.gap2))
                             BoardCard(next, nextWait, r, onTrack)
@@ -466,7 +509,7 @@ private fun Timeline(
                         Rail(Mark.STOP, ride, walk, tint) {
                             StopRowDetail(
                                 alight?.name ?: T("Get off here", "ירידה כאן"), alight?.code,
-                                hm.format(Date(l.arr * 1000)), mode,
+                                planTime(l.arr, times?.offs?.get(i), times != null), mode,
                                 stopId = if (l === lastRide) l.toStop else -1,
                             )
                         }
@@ -476,7 +519,8 @@ private fun Timeline(
             }
         }
         Rail(Mark.END, walk, null) {
-            Endpoint(toLabel, hm.format(Date(trip.arr * 1000)), T("Arrive", "הגעה"))
+            val t = planTime(trip.arr, times?.let { GetOff(it.arrive, timetable = !it.live, rough = false) }, times != null)
+            Endpoint(toLabel, t.text, T("Arrive", "הגעה"), t.live, t.tag)
         }
     }
 }
@@ -543,7 +587,7 @@ private fun Rail(
 }
 
 @Composable
-private fun Endpoint(label: String, time: String, when_: String) {
+private fun Endpoint(label: String, time: String, when_: String, live: Boolean = false, tag: String? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(
             label, fontSize = 15.sp, color = K.text, modifier = Modifier.weight(1f),
@@ -551,8 +595,9 @@ private fun Endpoint(label: String, time: String, when_: String) {
         )
         Spacer(Modifier.width(K.gap2))
         Column(horizontalAlignment = Alignment.End) {
-            Text(time, fontSize = 14.sp, color = K.text)
+            Text(time, fontSize = 14.sp, color = if (live) K.live else K.text)
             Text(when_, fontSize = 14.sp, color = K.dim)
+            if (tag != null) Text(tag, fontSize = 12.sp, color = K.dim)
         }
     }
 }
@@ -564,7 +609,7 @@ internal fun legMode(ride: Moovit.Leg, r: Moovit.Resolved): Mode =
 private fun StopRowDetail(
     name: String,
     code: String?,
-    time: String,
+    time: PlanTime,
     mode: Mode? = null,
     platform: String = "",
     stopId: Int = -1,
@@ -585,7 +630,10 @@ private fun StopRowDetail(
             }
         }
         Spacer(Modifier.width(K.gap2))
-        Text(time, fontSize = 14.sp, color = K.text)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(time.text, fontSize = 14.sp, color = if (time.live) K.live else K.text)
+            if (time.tag != null) Text(time.tag, fontSize = 12.sp, color = K.dim)
+        }
     }
 }
 

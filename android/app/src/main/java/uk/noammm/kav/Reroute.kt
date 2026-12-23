@@ -188,7 +188,7 @@ object Reroute {
                 }
                 val from = origin ?: continue
                 lastPlanAt = now
-                val found = search(ctx, j, steps, idx, from, dest, at, riding)
+                val found = search(ctx, j, steps, idx, from, dest, at, riding, tripTimes(steps, idx, j, fix, now))
                 if (found == null) {
                     if (offer != null) clear(ctx)
                 } else {
@@ -205,7 +205,7 @@ object Reroute {
 
     private suspend fun search(
         ctx: Context, j: ActiveJourney, steps: List<Step>, idx: Int,
-        from: Pair<Double, Double>, dest: Pair<Double, Double>, at: Long, riding: Moovit.Leg?,
+        from: Pair<Double, Double>, dest: Pair<Double, Double>, at: Long, riding: Moovit.Leg?, times: TripTimes,
     ): Offer? {
         val filters = Prefs.filters(ctx)
         val s = Online.open(from)
@@ -221,7 +221,10 @@ object Reroute {
         val remaining = steps.drop(idx).filterIsInstance<Step.Ride>().map { it.ride.lineChoices.toSet() }
         fun same(it: Moovit.Itinerary) = it.rides.size == remaining.size &&
             it.rides.zip(remaining).all { (leg, want) -> leg.lineChoices.any { c -> c in want } }
-        val baseline = list.filter(::same).minOfOrNull { it.arr } ?: j.trip.arr
+        // Staying on the trip gets you there when the header says; measured against the plan's own time,
+        // on a bus running before the planned one every route would "save" the difference.
+        val baseline = list.filter(::same).minOfOrNull { it.arr }
+            ?.let { if (times.live) minOf(it, times.arrive) else it } ?: times.arrive
         val pool = ArrayList<Pair<String?, Moovit.Itinerary>>()
         list.filter { !same(it) }.forEach { pool.add(null to it) }
         for (p in others) {

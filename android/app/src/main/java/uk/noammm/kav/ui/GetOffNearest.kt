@@ -77,7 +77,7 @@ internal object GetOffNearest {
 
         // When the bus gets there: Moovit's prediction if it's a stop Kav asks about, else scaled
         // from the prediction at your planned stop by distance along the route (or stop count).
-        val plannedEta = rideEta(ride, fix, now, r) ?: ride.arr
+        val plannedEta = getOff(ride, fix, now, r).at
         val route = bus?.tripShapeId?.takeIf { it > 0 }?.let { id ->
             r.shapes[id] ?: Moovit.cachedShape(id).ifEmpty { runCatching { Moovit.tripShape(s, id) }.getOrDefault(emptyList()) }
         }.orEmpty()

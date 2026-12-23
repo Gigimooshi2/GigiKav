@@ -159,8 +159,8 @@
       "he": "בודק אם יש מסלולים שהחיפוש של Moovit משמיט"
     },
     "Arrival time": {
-      "en": "Arrive = your bus's live time plus the walk",
-      "he": "שעת ההגעה: הזמן החי של האוטובוס שלכם ועוד ההליכה"
+      "en": "One estimate for arrival, minutes left and get-off time",
+      "he": "הערכה אחת להגעה, לדקות שנשארו ולשעת הירידה"
     },
     "Later routes in Now": {
       "en": "Now also lists routes to set off for within 25 min",

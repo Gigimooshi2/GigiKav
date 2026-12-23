@@ -217,6 +217,8 @@ fun NavigateScreen(
     val here = model.here
     val fix = model.fix
     val currentStep = model.journeyStep.coerceIn(0, steps.lastIndex)
+    // The header and every card read the same times.
+    val times = remember(journey, steps, currentStep, fix, now) { journey?.let { tripTimes(steps, currentStep, it, fix, now) } }
     val pager = rememberPagerState(initialPage = currentStep) { steps.size }
     LaunchedEffect(currentStep) { pager.animateScrollToPage(currentStep) }
     val following = pager.settledPage == currentStep ||
@@ -229,7 +231,7 @@ fun NavigateScreen(
     if (Mv.on) {
         DisposableEffect(Unit) { Mv.statusBar = Mv.green; onDispose { Mv.statusBar = null } }
         return MvNavigate(
-            model, trip, r, steps, journey, chosen, ::choose, now, currentStep, pager, following,
+            model, trip, r, steps, journey, times, chosen, ::choose, now, currentStep, pager, following,
             onStop, onExit, onPlan, bottomInset,
         )
     }
@@ -262,7 +264,7 @@ fun NavigateScreen(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(T("Your trip", "הנסיעה שלכם"), fontSize = 17.sp, color = K.text, fontWeight = FontWeight.SemiBold)
-                        val arrive = journey?.let { liveArrival(steps, model.journeyStep.coerceIn(0, steps.lastIndex), it, model.fix, now).first } ?: trip.arr
+                        val arrive = times?.arrive ?: trip.arr
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("${durUp((arrive - now).toInt().coerceAtLeast(0))} · ${hm.format(Date(arrive * 1000))}",
                                 fontSize = 12.sp, color = K.muted, maxLines = 1)
@@ -328,7 +330,7 @@ fun NavigateScreen(
                             steps[page], r, active = page == currentStep, now = now,
                             chosen = chosen, fix = fix,
                             onChoose = ::choose,
-                            journey = journey, steps = steps, stepIndex = page,
+                            journey = journey, steps = steps, stepIndex = page, times = times,
                         )
                     }
                 }
@@ -361,6 +363,7 @@ private fun MvNavigate(
     r: Moovit.Resolved,
     steps: List<Step>,
     journey: uk.noammm.kav.ActiveJourney?,
+    times: TripTimes?,
     chosen: Map<Int, Int>,
     choose: (Int, Int) -> Unit,
     now: Long,
@@ -378,7 +381,7 @@ private fun MvNavigate(
         val contentHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
         val cardHeight = (contentHeight * .30f).coerceIn(150.dp, 240.dp)
         Column(Modifier.fillMaxSize()) {
-            val arrive = journey?.let { liveArrival(steps, currentStep, it, fix, now).first } ?: trip.arr
+            val arrive = times?.arrive ?: trip.arr
             // How much of what's left is on foot.
             val walk = walkAhead(steps, currentStep, fix, now)
             MvTopBar(
@@ -415,7 +418,7 @@ private fun MvNavigate(
                     ) { page ->
                         Column(Modifier.fillMaxWidth().onSizeChanged { pageHeights[page] = it.height }.animateContentSize()) {
                             StepCard(steps[page], r, active = page == currentStep, now = now, chosen = chosen, fix = fix, onChoose = choose,
-                                journey = journey, steps = steps, stepIndex = page)
+                                journey = journey, steps = steps, stepIndex = page, times = times)
                         }
                     }
                 }
@@ -502,6 +505,8 @@ internal fun StepCard(
     journey: uk.noammm.kav.ActiveJourney? = null,
     steps: List<Step> = emptyList(),
     stepIndex: Int = -1,
+    /** The trip in progress as it's really going (tripTimes): what the get-off and arrival times are read from. */
+    times: TripTimes? = null,
 ) {
     when (step) {
         is Step.Start -> Card(T("Start from", "התחלה מ-"), active) {
@@ -511,7 +516,9 @@ internal fun StepCard(
 
         is Step.Arrive -> Card(T("Arrive", "הגעה"), active) {
             Text(step.label, fontSize = 15.sp, color = K.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(hm.format(Date(step.time * 1000)), fontSize = 12.sp, color = K.dim)
+            // The header's arrival; the plan's own only until something is known, and called that.
+            if (times?.live == true) Text(hm.format(Date(times.arrive * 1000)), fontSize = 12.sp, color = K.live)
+            else Text(plannedTime(times?.arrive ?: step.time), fontSize = 12.sp, color = K.dim)
         }
 
         is Step.Walk -> {
@@ -659,7 +666,8 @@ internal fun StepCard(
             val stops = ride.stops
             val names = r.stops + rememberStopNames(stops)
             val alight = r.stop(ride.toStop) ?: names[ride.toStop]
-            val arrival = r.arrival(ride)
+            // The bus you're on (it may not be the planned one).
+            val arrival = (if (active) myBus(ride, fix, now, r) else null) ?: r.arrival(ride)
             // While you're on it, what's left: same estimate as the popup (GPS along the route, else the clock).
             val progress = if (active) stopsProgress(ride, names, arrival, fix, now) else -1f
             // Same count as the floating window (stopsLeft); before the ride, all of it.
@@ -667,7 +675,12 @@ internal fun StepCard(
             // The same minutes as the floating window (rideMinsLeft); "~" when it's only the timetable.
             val (minLeft, rough) = if (!active) ride.minutes to false else rideMinsLeft(ride, fix, now, r)
             Card(
-                T("Ride $stopsLeft stops to", "נסיעה $stopsLeft תחנות אל").takeIf { stopsLeft > 0 } ?: T("Ride to", "נסיעה אל"),
+                // With the stop's name: the line comes right under it, so "Ride 12 stops to" was left hanging.
+                (when {
+                    stopsLeft > 1 -> T("Ride $stopsLeft stops to ", "נסיעה $stopsLeft תחנות אל ")
+                    stopsLeft == 1 -> T("Ride 1 stop to ", "נסיעה תחנה אחת אל ")
+                    else -> T("Ride to ", "נסיעה אל ")
+                }) + (alight?.name ?: T("your stop", "התחנה שלכם")),
                 active,
                 trailing = if (minLeft < 0) "—" else (if (rough) "~" else "") + T("$minLeft min", "$minLeft דק׳"),
             ) {
@@ -684,7 +697,7 @@ internal fun StepCard(
                     Spacer(Modifier.height(K.gap2))
                     Box(Modifier.height(1.dp).fillMaxWidth().background(K.border))
                     Spacer(Modifier.height(K.gap2))
-                    StopRail(stops, names, stopsProgress(ride, names, arrival, fix, now), ride.arr)
+                    StopRail(stops, names, stopsProgress(ride, names, arrival, fix, now), times?.offs?.get(stepIndex), ride.arr)
                 }
                 if (active && journey != null && stepIndex >= 0 && (GetOffNearest.on || ChangeDestination.on)) {
                     RideActions(journey, steps, stepIndex, fix)
@@ -725,12 +738,14 @@ private fun PlanGlyph(tint: Color = K.text) {
     }
 }
 
+/** [off]: when you get off, on a trip in progress; without it (or with nothing live) it's the [planned] time, and says so. */
 @Composable
 private fun StopRail(
     stops: List<Int>,
     names: Map<Int, Moovit.StopInfo>,
     progress: Float,
-    arriveUtc: Long,
+    off: GetOff?,
+    planned: Long,
 ) {
     val centres = remember(stops) { mutableStateListOf<Float>().also { c -> repeat(stops.size) { c.add(Float.NaN) } } }
     val density = LocalDensity.current
@@ -775,10 +790,17 @@ private fun StopRail(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(vertical = 3.dp),
                     )
-                    if (last) Text(
-                        hm.format(Date(arriveUtc * 1000)),
-                        fontSize = 12.sp, color = K.dim, modifier = Modifier.padding(vertical = 3.dp),
-                    )
+                    if (last) {
+                        Spacer(Modifier.width(K.gap2))
+                        if (off == null || off.timetable) Text(
+                            plannedTime(off?.at ?: planned),
+                            fontSize = 12.sp, color = K.dim, maxLines = 1, modifier = Modifier.padding(vertical = 3.dp),
+                        ) else Text(
+                            (if (off.rough) "~" else "") + hm.format(Date(off.at * 1000)),
+                            fontSize = 13.sp, color = if (off.rough) K.text else K.live, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, modifier = Modifier.padding(vertical = 3.dp),
+                        )
+                    }
                 }
             }
         }

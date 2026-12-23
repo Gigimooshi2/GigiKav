@@ -764,7 +764,7 @@ private fun Shell(model: KavModel) {
                     val (ride, _) = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0)
                     // Same count and time as the ride card: your bus (myBus), its live prediction.
                     val left = stopsLeft(ride, r.stops, r, model.fix, now)
-                    val eta = rideEta(ride, model.fix, now, r) ?: ride.arr
+                    val eta = getOff(ride, model.fix, now, r).at
                     val nearEnd = (left != null && left <= 1 && eta - now <= 180) || eta - now in 0..60
                     if (nearEnd && fired.add("ride-${step.legIndex}")) {
                         TripService.alert(
