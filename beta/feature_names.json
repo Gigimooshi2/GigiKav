@@ -76,7 +76,8 @@
     "Route card departures": "יציאות בכרטיסי המסלול",
     "Arrival time": "שעת ההגעה",
     "Later routes in Now": "מסלולים קרובים בעכשיו",
-    "Live bus position": "מיקום האוטובוס עכשיו"
+    "Live bus position": "מיקום האוטובוס עכשיו",
+    "Get-off alerts": "התראות ירידה"
   },
   "about": {
     "Ride time": {
@@ -162,6 +163,10 @@
     "Later routes in Now": {
       "en": "Now also lists routes to set off for within 25 min",
       "he": "גם מסלולים שיוצאים אליהם ב-25 הדקות הקרובות"
+    },
+    "Get-off alerts": {
+      "en": "Alerts for the next stop and for your stop, by GPS",
+      "he": "התראה לפני התחנה שלכם ועוד אחת בכניסה אליה, לפי GPS"
     }
   },
   "recommended": {}

@@ -647,6 +647,23 @@ private fun Shell(model: KavModel) {
         }
     }
 
+    // Where every stop of the trip's rides is. Its own data has only the ones you board and get off at,
+    // and without those between there's no counting the stops left (the get-off alerts, see OffAlerts).
+    LaunchedEffect(model.activeJourney?.trip) {
+        val trip = model.activeJourney?.trip ?: return@LaunchedEffect
+        while (true) {   // again if there was no connection, or you picked another bus
+            val journey = model.activeJourney?.takeIf { it.trip === trip } ?: break
+            val missing = chosenLegs(trip, journey.chosen).filter { it.kind == Moovit.LegKind.RIDE }
+                .flatMap { it.stops }.filter { it > 0 && it !in journey.resolved.stops }.distinct()
+            loadStops(missing) { found ->
+                model.activeJourney?.takeIf { it.trip === trip }?.let {
+                    model.activeJourney = it.copy(resolved = it.resolved + Moovit.Resolved(stops = found))
+                }
+            }
+            delay(30_000)
+        }
+    }
+
     // Kav Beta: a walk you've strayed from is planned again from where you are.
     LaunchedEffect(model.activeJourney?.trip, WalkRecal.on) {
         if (model.activeJourney != null && WalkRecal.on) WalkRecal.run(model)
@@ -699,6 +716,7 @@ private fun Shell(model: KavModel) {
         val journey = model.activeJourney ?: return@LaunchedEffect
         var steps = buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
         var walkVersion = WalkRecal.version
+        val offAlerts = OffAlerts()
         while (true) {
             val current = model.activeJourney?.takeIf { it.trip === journey.trip } ?: break
             // A recalculated walk: follow its new path.
@@ -706,10 +724,15 @@ private fun Shell(model: KavModel) {
                 walkVersion = WalkRecal.version
                 steps = buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
             }
-            val next = journeyProgress(
-                steps, model.journeyStep, current.resolved, current.chosen,
-                System.currentTimeMillis() / 1000, model.fix,
-            )
+            val now = System.currentTimeMillis() / 1000
+            // The alerts first: they follow you along the ride, which its step's end goes by.
+            val on = steps.getOrNull(model.journeyStep) as? Step.Ride
+            val ride = on?.let { boardingChoice(it.ride, it.wait, current.chosen[it.legIndex] ?: 0).first }
+            val here = Prefs.alertHere(ctx)
+            var due = ride?.let { offAlerts.due(on.legIndex, it, current.resolved, model.fix, now, here) }
+            val next = journeyProgress(steps, model.journeyStep, current.resolved, current.chosen, now, model.fix)
+            if (on != null && due == null && next != model.journeyStep) due = offAlerts.ended(on.legIndex, now, here)
+            if (ride != null && due != null) tellOff(ctx, due, ride, current, model.fix, now)
             if (next != model.journeyStep) model.journeyStep = next
             delay(2000)
         }
@@ -760,19 +783,7 @@ private fun Shell(model: KavModel) {
                         )
                     }
                 }
-                is Step.Ride -> {
-                    val (ride, _) = boardingChoice(step.ride, step.wait, journey.chosen[step.legIndex] ?: 0)
-                    // Same count and time as the ride card: your bus (myBus), its live prediction.
-                    val left = stopsLeft(ride, r.stops, r, model.fix, now)
-                    val eta = getOff(ride, model.fix, now, r).at
-                    val nearEnd = (left != null && left <= 1 && eta - now <= 180) || eta - now in 0..60
-                    if (nearEnd && fired.add("ride-${step.legIndex}")) {
-                        TripService.alert(
-                            ctx, T("Get off at the next stop", "רדו בתחנה הבאה"),
-                            r.stopName(ride.toStop) ?: journey.toLabel,
-                        )
-                    }
-                }
+                // Getting off is told by the loop above, which follows you closer.
                 else -> {}
             }
             delay(5_000)
@@ -867,6 +878,30 @@ private fun Shell(model: KavModel) {
     }
     }
     }
+}
+
+/** Gives the get-off alert [due], if its switch (Settings → Notifications) is on. */
+private fun tellOff(ctx: Context, due: OffAlert, ride: Moovit.Leg, journey: ActiveJourney, fix: Fix?, now: Long) {
+    val r = journey.resolved
+    val off = getOff(ride, fix, now, r)
+    val on = due == OffAlert.HERE || Prefs.alertNext(ctx)
+    Beta.log(
+        "off_alert", "kind" to due.name, "shown" to on, "stops" to stopsLeft(ride, r.stops, r, fix, now), "eta" to off.at - now,
+        "m" to fix?.let { (pathLength(ride.shape) - alongPath(it.lat, it.lon, ride.shape)).toInt() }, "fixAge" to fix?.let { now - it.at },
+    )
+    if (!on) return
+    TripService.alert(
+        ctx,
+        when (due) {
+            OffAlert.NEXT -> T("Get off at the next stop", "רדו בתחנה הבאה")
+            OffAlert.HERE -> T("Get off at this stop", "רדו בתחנה הזאת")
+            OffAlert.SOON -> T("Your stop is about a minute away", "התחנה שלכם בעוד כדקה")
+        },
+        listOfNotNull(
+            r.stopName(ride.toStop) ?: journey.toLabel,
+            plannedTime(off.at).takeIf { due == OffAlert.SOON && off.timetable },
+        ).joinToString(" · "),
+    )
 }
 
 @Composable
@@ -1450,6 +1485,12 @@ object Prefs {
     fun lang(ctx: Context): Lang =
         Lang.entries.firstOrNull { it.code == store(ctx).getString("lang", null) } ?: Lang.EN
     fun setLang(ctx: Context, lang: Lang) = store(ctx).edit().putString("lang", lang.code).apply()
+
+    /** The two get-off alerts (Settings → Notifications). */
+    fun alertNext(ctx: Context): Boolean = store(ctx).getBoolean("alertNext", true)
+    fun setAlertNext(ctx: Context, on: Boolean) = store(ctx).edit().putBoolean("alertNext", on).apply()
+    fun alertHere(ctx: Context): Boolean = store(ctx).getBoolean("alertHere", true)
+    fun setAlertHere(ctx: Context, on: Boolean) = store(ctx).edit().putBoolean("alertHere", on).apply()
 
     fun showCo2(ctx: Context): Boolean = store(ctx).getBoolean("showCo2", false)
     fun setShowCo2(ctx: Context, on: Boolean) = store(ctx).edit().putBoolean("showCo2", on).apply()

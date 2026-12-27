@@ -42,10 +42,10 @@ internal fun distanceToPath(lat: Double, lon: Double, path: List<Pair<Double, Do
     return best
 }
 
-internal fun alongPath(lat: Double, lon: Double, path: List<Pair<Double, Double>>): Double {
-    if (path.size < 2) return 0.0
+/** For each stretch of [path], the place on it nearest to (lat, lon): metres along the path, metres off it. */
+private inline fun eachStretch(lat: Double, lon: Double, path: List<Pair<Double, Double>>, at: (along: Double, off: Double) -> Unit) {
     val f = Flat(lat, lon)
-    var best = Double.MAX_VALUE; var bestAlong = 0.0; var walked = 0.0
+    var walked = 0.0
     for (i in 0 until path.lastIndex) {
         val ax = f.x(path[i].second); val ay = f.y(path[i].first)
         val bx = f.x(path[i + 1].second); val by = f.y(path[i + 1].first)
@@ -54,10 +54,14 @@ internal fun alongPath(lat: Double, lon: Double, path: List<Pair<Double, Double>
         val seg = metres(path[i].first, path[i].second, path[i + 1].first, path[i + 1].second)
         val t = if (len == 0.0) 0.0 else (((-ax) * dx + (-ay) * dy) / (len * len)).coerceIn(0.0, 1.0)
         val px = ax + dx * t; val py = ay + dy * t
-        val d = sqrt(px * px + py * py)
-        if (d < best) { best = d; bestAlong = walked + seg * t }
+        at(walked + seg * t, sqrt(px * px + py * py))
         walked += seg
     }
+}
+
+internal fun alongPath(lat: Double, lon: Double, path: List<Pair<Double, Double>>): Double {
+    var best = Double.MAX_VALUE; var bestAlong = 0.0
+    eachStretch(lat, lon, path) { along, off -> if (off < best) { best = off; bestAlong = along } }
     return bestAlong
 }
 
@@ -164,7 +168,8 @@ private fun done(step: Step, r: Moovit.Resolved, chosen: Map<Int, Int>, now: Lon
         }
         is Step.Ride -> {
             val ride = rideOf(step, chosen)
-            (live != null && ride.shape.isNotEmpty() && live.distanceTo(ride.shape.last()) < 60) ||
+            if (live != null && passingBy(ride, r, live)) false
+            else (live != null && ride.shape.isNotEmpty() && live.distanceTo(ride.shape.last()) < 60) ||
                 if (live != null && target != null) live.distanceTo(target) < 45 else now >= ride.arr + 60
         }
         is Step.Taxi -> if (live != null && target != null) live.distanceTo(target) < 45 else now >= step.leg.arr
@@ -173,11 +178,20 @@ private fun done(step: Step, r: Moovit.Resolved, chosen: Map<Int, Int>, now: Lon
     }
 }
 
-private fun rideLeftBehind(step: Step.Ride, chosen: Map<Int, Int>, fix: Fix): Boolean {
-    val shape = rideOf(step, chosen).shape
-    if (shape.size < 2) return false
+private fun rideLeftBehind(step: Step.Ride, r: Moovit.Resolved, chosen: Map<Int, Int>, fix: Fix): Boolean {
+    val ride = rideOf(step, chosen)
+    val shape = ride.shape
+    if (shape.size < 2 || passingBy(ride, r, fix)) return false
     return alongPath(fix.lat, fix.lon, shape) > pathLength(shape) - 60
 }
+
+/**
+ * On [ride]'s road with a stop or a good way still to go: however near yours is, the bus only passes
+ * it here and comes back to it, or it's the stop just before.
+ */
+private fun passingBy(ride: Moovit.Leg, r: Moovit.Resolved, fix: Fix): Boolean =
+    followed(ride) && ride.stops.size >= 2 && distanceToPath(fix.lat, fix.lon, ride.shape) < 80 &&
+        alongRide(ride, fix) < max(pathLength(ride.shape) - 150, stopsAlong(ride, r.stops).let { it[it.size - 2] })
 
 internal fun pathLength(path: List<Pair<Double, Double>>): Double {
     var m = 0.0
@@ -201,7 +215,7 @@ internal fun journeyProgress(
             if (!onStep(steps[k], r, chosen, live)) continue
             if ((i until k).any { j ->
                     steps[j] is Step.Ride && !done(steps[j], r, chosen, now, live, fix) &&
-                        !(j == i && rideLeftBehind(steps[j] as Step.Ride, chosen, live))
+                        !(j == i && rideLeftBehind(steps[j] as Step.Ride, r, chosen, live))
                 }
             ) continue
             i = k
@@ -227,6 +241,88 @@ internal fun onWalkNow(lat: Double, lon: Double, path: List<Pair<Double, Double>
     return metres(lat, lon, s.first, s.second) <= AT_WALK_START_M
 }
 
+/** Per planned trip: where you've got to on it, as the trip loop follows you (see [alongRide]). */
+private object Way {
+    class Last(val shape: Any, val along: Double, val far: Double, val at: Long)
+    val last = java.util.concurrent.ConcurrentHashMap<Long, Last>()
+}
+
+private fun followed(ride: Moovit.Leg): Boolean = Way.last[ride.tripId]?.shape === ride.shape
+
+/**
+ * How far along [ride] you are, in metres. Many routes pass the same place twice (in and out of a
+ * village, round a block, ending near where you got on), and the nearest point alone can be on the
+ * wrong pass: "this is your stop" with 13 to go. So it's the pass you can have got to since you were
+ * last placed, and with nothing to go by, the first one. [follow]: remember it (the trip loop only).
+ */
+internal fun alongRide(ride: Moovit.Leg, fix: Fix, follow: Boolean = false): Double {
+    val was = Way.last[ride.tripId]?.takeIf { it.shape === ride.shape }
+    val since = if (was == null) 0L else (fix.at - was.at).coerceAtLeast(0)
+    val expected = if (was == null) 0.0 else was.along + fix.speed * since
+    val back = if (was == null) 0.0 else was.far - 60
+    var near = Double.MAX_VALUE; var nearAlong = 0.0      // the nearest point of all
+    var best = Double.MAX_VALUE; var along = 0.0; var off = 0.0   // the likeliest from where you've got to on
+    eachStretch(fix.lat, fix.lon, ride.shape) { a, o ->
+        if (o < near) { near = o; nearAlong = a }
+        val score = o + min(kotlin.math.abs(a - expected) * 0.2, 30.0)
+        if (a >= back && score < best) { best = score; along = a; off = o }
+    }
+    val at = when {
+        was == null -> along
+        off <= near + 50 && along <= was.far + 60 + 40 * since -> along
+        // Too far on for the time, or behind where you've been: one bad fix, unless it keeps on.
+        off <= near + 50 || since <= 20 -> return was.along
+        else -> nearAlong
+    }
+    if (follow) Way.last[ride.tripId] = Way.Last(ride.shape, at, if (was == null || at < back) at else max(was.far, at), fix.at)
+    return at
+}
+
+/** The last answer of [stopsAlong] per trip: it's asked for with every fix and only changes as stops get looked up. */
+private object StopsAt {
+    class Last(val shape: Any, val known: List<Int>, val at: List<Double>)
+    val last = java.util.concurrent.ConcurrentHashMap<Long, Last>()
+}
+
+/**
+ * How far along the route each stop of [ride] is, in metres: together the closest fit in the order
+ * the bus makes them (a road it takes twice has two places for a stop). One whose place isn't known
+ * (not looked up yet) is put evenly between the ones around it, so the stops still count as you go.
+ */
+internal fun stopsAlong(ride: Moovit.Leg, names: Map<Int, Moovit.StopInfo>): List<Double> {
+    val shape = ride.shape
+    val known = ride.stops.indices.filter { names[ride.stops[it]]?.point != null }
+    StopsAt.last[ride.tripId]?.takeIf { it.shape === shape && it.known == known && it.at.size == ride.stops.size }?.let { return it.at }
+    val n = shape.size - 1
+    val along = Array(known.size) { DoubleArray(n) }
+    val before = Array(known.size) { IntArray(n) }     // the stretch of the stop before, for each stretch
+    var total = DoubleArray(n)                         // metres off the route so far, ending on each stretch
+    for (k in known.indices) {
+        val p = names.getValue(ride.stops[known[k]]).point!!
+        val sum = DoubleArray(n)
+        var j = 0; var least = 0
+        eachStretch(p.first, p.second, shape) { a, off ->
+            if (total[j] < total[least]) least = j
+            along[k][j] = a; before[k][j] = least; sum[j] = total[least] + off
+            j++
+        }
+        total = sum
+    }
+    val at = arrayOfNulls<Double>(ride.stops.size)
+    var j = total.indices.minBy { total[it] }
+    for (k in known.indices.reversed()) { at[known[k]] = along[k][j]; j = before[k][j] }
+    if (at.first() == null) at[0] = 0.0
+    if (at.last() == null) at[at.lastIndex] = pathLength(shape)
+    var from = 0
+    for (i in 1..at.lastIndex) {
+        val a = max(at[i] ?: continue, at[from]!!)
+        at[i] = a
+        for (m in from + 1 until i) at[m] = at[from]!! + (a - at[from]!!) * (m - from) / (i - from)
+        from = i
+    }
+    return at.map { it!! }.also { StopsAt.last[ride.tripId] = StopsAt.Last(shape, known, it) }
+}
+
 internal fun stopsProgress(
     ride: Moovit.Leg,
     stops: Map<Int, Moovit.StopInfo>,
@@ -241,19 +337,16 @@ internal fun stopsProgress(
                 distanceToPath(it.lat, it.lon, shape) < 80
         }
         val live = fix?.takeIf { it.isFresh(now) && it.aboard(shape) }
-        val at = when {
-            live != null -> live.lat to live.lon
-            vehicle != null -> vehicle.lat to vehicle.lon
+        val along = when {
+            live != null -> alongRide(ride, live)
+            vehicle != null -> alongPath(vehicle.lat, vehicle.lon, shape)
             else -> null
         }
-        if (at != null) {
-            val along = alongPath(at.first, at.second, shape)
+        if (along != null) {
             var passed = 0
             var prev = 0.0
             var next = Double.NaN
-            for (id in ride.stops) {
-                val p = stops[id]?.point ?: continue
-                val a = alongPath(p.first, p.second, shape)
+            for (a in stopsAlong(ride, stops)) {
                 if (a <= along) { passed++; prev = a } else { next = a; break }
             }
             val frac = if (!next.isNaN() && next > prev) ((along - prev) / (next - prev)).toFloat().coerceIn(0f, 1f) else 0f

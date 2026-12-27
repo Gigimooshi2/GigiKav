@@ -47,19 +47,19 @@ fun rememberStopNames(ids: List<Int>): Map<Int, Moovit.StopInfo> {
     val wanted = ids.filter { it > 0 }.distinct()
     val key = wanted.sorted().joinToString(",")
     var out by remember(key) { mutableStateOf(emptyMap<Int, Moovit.StopInfo>()) }
-    LaunchedEffect(key) {
-        if (wanted.isEmpty()) return@LaunchedEffect
-        val s = onlineSession() ?: return@LaunchedEffect
-        for (batch in wanted.chunked(6)) {
-            val resolved = coroutineScope {
-                batch.map { id -> async(Dispatchers.IO) {
-                    Moovit.stopInfo(s, id)?.let { id to it }
-                } }.awaitAll().filterNotNull().toMap()
-            }
-            out = out + resolved
-        }
-    }
+    LaunchedEffect(key) { loadStops(wanted) { out = out + it } }
     return out
+}
+
+/** Looks up the stops [ids], a few at a time, each lot handed to [got] as it comes. */
+internal suspend fun loadStops(ids: List<Int>, got: (Map<Int, Moovit.StopInfo>) -> Unit) {
+    if (ids.isEmpty()) return
+    val s = onlineSession() ?: return
+    for (batch in ids.chunked(6)) got(coroutineScope {
+        batch.map { id -> async(Dispatchers.IO) {
+            Moovit.stopInfo(s, id)?.let { id to it }
+        } }.awaitAll().filterNotNull().toMap()
+    })
 }
 
 @Composable

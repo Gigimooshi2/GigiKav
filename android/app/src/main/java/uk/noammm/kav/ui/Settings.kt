@@ -74,6 +74,30 @@ fun SettingsScreen(model: KavModel, onClose: () -> Unit) {
             ) { GlobeGlyph(if (Shown.co2) K.text else K.dim, K.surface1, 18.dp) }
         }
 
+        Group(T("notifications", "התראות"))
+        Column(Modifier.fillMaxWidth().padding(horizontal = K.gap3), verticalArrangement = Arrangement.spacedBy(K.gap1)) {
+            var next by remember { mutableStateOf(uk.noammm.kav.Prefs.alertNext(ctx)) }
+            SwitchRow(
+                T("Get off at the next stop", "ירידה בתחנה הבאה"),
+                T(
+                    "On a trip, once the stop before yours is behind you. With no GPS signal: about a minute before.",
+                    "בזמן נסיעה, אחרי שעברתם את התחנה שלפני שלכם. בלי קליטת GPS: כדקה לפני.",
+                ),
+                next,
+                { on -> next = on; uk.noammm.kav.Prefs.setAlertNext(ctx, on) },
+            ) { ModeGlyph(Mode.BUS, if (next) K.text else K.dim, 18.dp) }
+            var here by remember { mutableStateOf(uk.noammm.kav.Prefs.alertHere(ctx)) }
+            SwitchRow(
+                T("Get off at this stop", "ירידה בתחנה הזאת"),
+                T(
+                    "On the way in to your stop, in time to get to the door.",
+                    "כשמגיעים לתחנה שלכם, בזמן כדי להגיע לדלת.",
+                ),
+                here,
+                { on -> here = on; uk.noammm.kav.Prefs.setAlertHere(ctx, on) },
+            ) { ModeGlyph(Mode.BUS, if (here) K.text else K.dim, 18.dp) }
+        }
+
         Group(T("search", "חיפוש"))
         var ownKey by remember { mutableStateOf(uk.noammm.kav.Prefs.placesKey(ctx) != null) }
         if (!ownKey) Column(Modifier.fillMaxWidth().padding(horizontal = K.gap3)) {
