@@ -20,6 +20,8 @@ No ads, no account, no tracking. Hebrew and English, right-to-left in Hebrew.
 - `ui/OffAlerts.kt`: the "get off at the next stop" / "at this stop" alerts, by where you are on the route and
   never by the clock while GPS places you. `alongRide` / `stopsAlong` (Progress) follow a route in order: many
   take the same road twice, so never judge "at the stop" on a ride by the nearest point alone.
+- `ui/LastBus.kt`: when the last bus of the line you wait for really got to your stop (`passOf`), from the public record of
+  bus reports (`data/BusArchive.kt`) and Kav's own polling. Never from the timetable.
 - `ui/BusStatus.kt`: what's known about a bus (live, at first stop, lost, scheduled, not seen, cancelled).
 - `WalkRecal.kt`: a walk you strayed from, planned again from where you are. Read a trip's legs through
   `WalkRecal.legs(trip)` (as `buildSteps` and `chosenLegs` do), not `trip.legs`, when drawing the trip.

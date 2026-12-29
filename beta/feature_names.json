@@ -36,6 +36,10 @@
     "soon_routes": {
       "en": "Later routes in Now",
       "he": "מסלולים קרובים בעכשיו"
+    },
+    "last_bus": {
+      "en": "Last bus here",
+      "he": "האוטובוס האחרון כאן"
     }
   },
   "files": {
@@ -77,7 +81,8 @@
     "Arrival time": "שעת ההגעה",
     "Later routes in Now": "מסלולים קרובים בעכשיו",
     "Live bus position": "מיקום האוטובוס עכשיו",
-    "Get-off alerts": "התראות ירידה"
+    "Get-off alerts": "התראות ירידה",
+    "Last bus here": "האוטובוס האחרון כאן"
   },
   "about": {
     "Ride time": {
@@ -167,6 +172,10 @@
     "Get-off alerts": {
       "en": "Alerts for the next stop and for your stop, by GPS",
       "he": "התראה לפני התחנה שלכם ועוד אחת בכניסה אליה, לפי GPS"
+    },
+    "Last bus here": {
+      "en": "When the last bus of your line really got to this stop",
+      "he": "מתי האוטובוס האחרון של הקו באמת הגיע לתחנה"
     }
   },
   "recommended": {}

@@ -653,6 +653,7 @@ internal fun StepCard(
                             Spacer(Modifier.height(K.gap2))
                         }
                         DepartureTimes(r.departures(ride, wait), now)
+                        if (picked) LastBusLine(ride, wait, r, now)
                         wait?.let {
                             AlertRow(it.alertCategory, it.alertText, r.line(ride.lineId)?.groupId ?: 0)
                         }

@@ -16,7 +16,7 @@ internal fun Fix.distanceTo(p: Pair<Double, Double>) = metres(lat, lon, p.first,
 internal fun Fix.aboard(shape: List<Pair<Double, Double>>) =
     shape.size >= 2 && distanceToPath(lat, lon, shape) < 80 && alongPath(lat, lon, shape) >= 60
 
-private class Flat(lat0: Double, lon0: Double) {
+internal class Flat(lat0: Double, lon0: Double) {
     private val kx = cos(Math.toRadians(lat0)) * 111_320.0
     private val ky = 110_574.0
     private val lat0 = lat0; private val lon0 = lon0
@@ -43,7 +43,7 @@ internal fun distanceToPath(lat: Double, lon: Double, path: List<Pair<Double, Do
 }
 
 /** For each stretch of [path], the place on it nearest to (lat, lon): metres along the path, metres off it. */
-private inline fun eachStretch(lat: Double, lon: Double, path: List<Pair<Double, Double>>, at: (along: Double, off: Double) -> Unit) {
+internal inline fun eachStretch(lat: Double, lon: Double, path: List<Pair<Double, Double>>, at: (along: Double, off: Double) -> Unit) {
     val f = Flat(lat, lon)
     var walked = 0.0
     for (i in 0 until path.lastIndex) {

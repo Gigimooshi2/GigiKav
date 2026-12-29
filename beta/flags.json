@@ -10,5 +10,6 @@
   "warm_mode": true,
   "walk_recal": true,
   "lime_parking": true,
-  "soon_routes": true
+  "soon_routes": true,
+  "last_bus": true
 }
