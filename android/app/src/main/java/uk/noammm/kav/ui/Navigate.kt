@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Route
@@ -1049,6 +1050,7 @@ internal fun NavigateMap(
     val marks = remember(picked, tints, r, K.light) { stationMarks(picked, rideLegsShapes, tints, r) }
     val entrance = rememberVectorPainter(Icons.AutoMirrored.Rounded.Login)
     val exit = rememberVectorPainter(Icons.AutoMirrored.Rounded.Logout)
+    val parkingSign = rememberVectorPainter(Icons.Rounded.LocalParking)
     val density = LocalDensity.current
     val dir = LocalLayoutDirection.current
     val showRoute = view == MapFocus.ROUTE
@@ -1063,7 +1065,8 @@ internal fun NavigateMap(
                 rideLegsShapes.mapIndexed { i, l -> MapLine(l.shape, tints[i], 4f, casing = 8f) } +
                 listOf(MapLine(behind, K.routeIdle, 4f, casing = 8f)) +
                 (if (showRoute && afterGetOff.size >= 2) listOf(MapLine(afterGetOff, routeTint.copy(alpha = .45f), 3f, casing = 6f)) else emptyList()),
-            dots = parkingDots(parking) + stopPoints.flatMap { (ride, at) ->
+            places = parkingMarks(parking),
+            dots = stopPoints.flatMap { (ride, at) ->
                 val (lat, lon) = at
                 listOf(MapDot(lat, lon, K.bg, 6f), MapDot(lat, lon, Color.Transparent, 3.5f, tints[ride], 2f))
             } + boardingMarkers(rideLegsShapes, tints, r, r.stops + stopNames) + listOfNotNull(
@@ -1084,7 +1087,7 @@ internal fun NavigateMap(
                 }.orEmpty()
             ),
             markers = station.markers,
-            images = station.images,
+            images = station.images + parkingIcons(parking, parkingSign, density, dir),
         )
     }
 

@@ -8,6 +8,7 @@ import org.junit.Test
 import uk.noammm.kav.data.LimeParking
 import uk.noammm.kav.data.Moovit.Leg
 import uk.noammm.kav.data.Moovit.LegKind
+import uk.noammm.kav.ui.parkingMarks
 import uk.noammm.kav.ui.rideEnd
 import uk.noammm.kav.ui.rideParking
 
@@ -92,6 +93,13 @@ class LimeParkingTest {
         assertEquals(setOf("a1", "a2"), p.around.spots.map { it.id }.toSet())   // not Haifa
         assertEquals(1, p.around.zones.size)                                    // the beach, not the far market
         assertFalse(p.endInNoParking)
+        // On the map: every spot once with a sign, the nearest to the end last (on top) and in the larger one.
+        val signs = parkingMarks(p)
+        assertEquals(p.around.spots.map { it.lat to it.lon }.toSet(), signs.map { it.lat to it.lon }.toSet())
+        assertEquals(p.around.spots.size, signs.size)
+        assertEquals(32.0730 to 34.7660, signs.last().let { it.lat to it.lon })
+        assertFalse(signs.last().icon in signs.dropLast(1).map { it.icon })
+        assertEquals(emptyList<Any>(), parkingMarks(null))
     }
 
     @Test fun noRidingOfYourOwn_orOutsideLimesArea_nothing() {

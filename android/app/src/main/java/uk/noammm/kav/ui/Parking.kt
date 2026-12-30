@@ -7,14 +7,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import uk.noammm.kav.Beta
@@ -68,18 +80,45 @@ internal fun rememberRideParking(legs: List<Moovit.Leg>): RideParking? {
     return found
 }
 
-/** The parking on the trip map: no-parking areas underneath, a dot per spot, the one nearest the end larger. */
+/** The parking on the trip map: no-parking areas underneath, a P on each spot, the one nearest the end larger. */
 internal fun parkingAreas(p: RideParking?): List<MapArea> = p?.around?.zones.orEmpty().map {
     MapArea(it.rings, K.critical.copy(alpha = .16f), K.critical.copy(alpha = .55f))
 }
 
-internal fun parkingDots(p: RideParking?): List<MapDot> {
+private fun parkingIconName(best: Boolean) = "kav-parking${if (best) "-best" else ""}-${K.bg.toArgb()}"
+
+/** The nearest one last: drawn over any others beside it. */
+internal fun parkingMarks(p: RideParking?): List<MapMarker> {
     p ?: return emptyList()
     val best = p.nearest?.takeIf { it.second <= PARK_NEAR_M }?.first
-    return p.around.spots.filter { it !== best }.map { MapDot(it.lat, it.lon, LimeGreen, 4.5f, K.bg, 1.5f) } +
-        best?.let {
-            listOf(MapDot(it.lat, it.lon, LimeGreen.copy(alpha = .28f), 15f), MapDot(it.lat, it.lon, LimeGreen, 7.5f, K.bg, 2f))
-        }.orEmpty()
+    return p.around.spots.filter { it !== best }.map { MapMarker(it.lat, it.lon, parkingIconName(false)) } +
+        listOfNotNull(best?.let { MapMarker(it.lat, it.lon, parkingIconName(true)) })
+}
+
+/** The icons [parkingMarks] uses, at their size with the map zoomed in on a street. */
+internal fun parkingIcons(p: RideParking?, sign: Painter, density: Density, dir: LayoutDirection): Map<String, ImageBitmap> {
+    p ?: return emptyMap()
+    return with(density) {
+        val edge = 1.6f.dp.toPx(); val halo = 40.dp.toPx()
+        mapOf(
+            mapIcon(parkingIconName(false), 20.dp.toPx(), 20.dp.toPx(), density, dir) { parkingSign(sign, size.width, edge) },
+            mapIcon(parkingIconName(true), halo, halo, density, dir) {
+                drawCircle(LimeGreen.copy(alpha = .28f))
+                parkingSign(sign, 27.dp.toPx(), edge)
+            },
+        )
+    }
+}
+
+/** A P on Lime's green, [across] wide with its [edge], in the middle. The green is the same in light and dark, so the P is too. */
+private fun DrawScope.parkingSign(sign: Painter, across: Float, edge: Float) {
+    if (edge > 0) drawCircle(K.bg, across / 2)
+    val disc = across - 2 * edge
+    drawCircle(LimeGreen, disc / 2)
+    val g = disc * .86f
+    translate((size.width - g) / 2, (size.height - g) / 2) {
+        with(sign) { draw(Size(g, g), colorFilter = ColorFilter.tint(Color(0xFF101012))) }
+    }
 }
 
 /** Under a cycling step: where to leave the bike or scooter at the end, and what the map's marks mean. */
@@ -97,7 +136,8 @@ internal fun ParkingNote(p: RideParking?) {
         }
         val (spot, far) = p.nearest ?: return@Column
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(10.dp)) { drawCircle(LimeGreen) }
+            val sign = rememberVectorPainter(Icons.Rounded.LocalParking)
+            Canvas(Modifier.size(15.dp)) { parkingSign(sign, size.width, 0f) }
             Spacer(Modifier.width(6.dp))
             val where = distanceLabel(far) + spot.name.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
             Text(
@@ -108,8 +148,8 @@ internal fun ParkingNote(p: RideParking?) {
         }
         Spacer(Modifier.height(2.dp))
         Text(
-            if (p.around.zones.isEmpty()) T("Green dots on the map are Lime parking spots.", "הנקודות הירוקות במפה הן חניות Lime.")
-            else T("On the map: green dots are Lime parking spots, red areas are no-parking.", "במפה: הנקודות הירוקות הן חניות Lime, והאזורים האדומים אסורים בחנייה."),
+            if (p.around.zones.isEmpty()) T("The green P signs on the map are Lime parking spots.", "סימני ה-P הירוקים במפה הם חניות Lime.")
+            else T("On the map: green P signs are Lime parking spots, red areas are no-parking.", "במפה: סימני ה-P הירוקים הם חניות Lime, והאזורים האדומים אסורים בחנייה."),
             fontSize = 12.sp, color = K.dim,
         )
     }

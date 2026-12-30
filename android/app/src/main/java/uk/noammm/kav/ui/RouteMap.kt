@@ -170,7 +170,7 @@ internal fun tripMarks(
 
 private val iconCache = HashMap<String, ImageBitmap>()
 
-private fun icon(
+internal fun mapIcon(
     name: String, w: Float, h: Float, density: Density, dir: LayoutDirection, draw: DrawScope.() -> Unit,
 ): Pair<String, ImageBitmap> = name to iconCache.getOrPut(name) {
     val image = ImageBitmap(ceil(w).toInt(), ceil(h).toInt())
@@ -181,7 +181,7 @@ private fun icon(
 private fun doorIcon(glyph: Painter, out: Boolean, density: Density, dir: LayoutDirection) = with(density) {
     val outer = 23.dp.toPx(); val inner = 19.dp.toPx(); val g = 14.dp.toPx()
     val name = "kav-door-${if (out) "out" else "in"}-${K.bg.toArgb()}-${K.text.toArgb()}-$dir"
-    icon(name, outer, outer, density, dir) {
+    mapIcon(name, outer, outer, density, dir) {
         drawRoundRect(K.bg, Offset.Zero, Size(outer, outer), CornerRadius(7.dp.toPx()))
         drawRoundRect(K.text, Offset((outer - inner) / 2, (outer - inner) / 2), Size(inner, inner), CornerRadius(5.dp.toPx()))
         translate((outer - g) / 2, (outer - g) / 2) { with(glyph) { draw(Size(g, g), colorFilter = ColorFilter.tint(K.bg)) } }
@@ -191,7 +191,7 @@ private fun doorIcon(glyph: Painter, out: Boolean, density: Density, dir: Layout
 // Moovit's end of trip pin, in 0.8dp units. The image ends at the tip so it stands on the spot.
 private fun pinIcon(density: Density, dir: LayoutDirection) = with(density) {
     val u = .8f.dp.toPx()
-    icon("kav-pin-${K.accent.toArgb()}-${K.bg.toArgb()}", 31.5f * u, 36.75f * u, density, dir) {
+    mapIcon("kav-pin-${K.accent.toArgb()}-${K.bg.toArgb()}", 31.5f * u, 36.75f * u, density, dir) {
         val pin = Path().apply {
             moveTo(0f, 14f)
             cubicTo(0f, 24.5f, 14f, 35f, 14f, 35f)

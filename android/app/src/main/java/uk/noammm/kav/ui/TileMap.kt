@@ -114,6 +114,8 @@ data class MapArea(
 data class MapGeometry(
     val areas: List<MapArea> = emptyList(),
     val lines: List<MapLine> = emptyList(),
+    /** Icons under the dots, so a place on the way never covers a stop; smaller the further out the map is. */
+    val places: List<MapMarker> = emptyList(),
     val dots: List<MapDot> = emptyList(),
     val markers: List<MapMarker> = emptyList(),
     val halos: List<MapDot> = emptyList(),
@@ -122,6 +124,7 @@ data class MapGeometry(
 
 private const val SRC_AREAS = "kav-areas"
 private const val SRC_LINES = "kav-lines"
+private const val SRC_PLACES = "kav-places"
 private const val SRC_DOTS = "kav-dots"
 private const val SRC_MARKS = "kav-marks"
 private const val SRC_LIVE_HALOS = "kav-live-halos"
@@ -138,6 +141,7 @@ private fun Style.ensureKavLayers() {
     if (getSource(SRC_LINES) != null) return
     addSource(GeoJsonSource(SRC_AREAS))
     addSource(GeoJsonSource(SRC_LINES))
+    addSource(GeoJsonSource(SRC_PLACES))
     addSource(GeoJsonSource(SRC_DOTS))
     addSource(GeoJsonSource(SRC_MARKS))
     addSource(GeoJsonSource(SRC_LIVE_HALOS))
@@ -169,6 +173,13 @@ private fun Style.ensureKavLayers() {
         PropertyFactory.lineColor(colour), PropertyFactory.lineWidth(width),
         PropertyFactory.lineSortKey(sort), round, join,
     ).withFilter(Expression.eq(Expression.get("dashed"), Expression.literal(false))))
+    addLayer(markLayer("kav-place", SRC_PLACES, turns = false).withProperties(
+        PropertyFactory.iconSize(Expression.interpolate(
+            Expression.linear(), Expression.zoom(),
+            Expression.stop(12f, .6f), Expression.stop(13.5f, .75f), Expression.stop(16f, 1f),
+        )),
+        PropertyFactory.symbolSortKey(sort),
+    ))
     addLayer(CircleLayer("kav-dot", SRC_DOTS).withProperties(
         PropertyFactory.circleColor(colour),
         PropertyFactory.circleRadius(Expression.toNumber(Expression.get("r"))),
@@ -208,13 +219,14 @@ private fun Style.addKavImages(images: Map<String, ImageBitmap>) {
     for ((name, image) in images) if (getImage(name) == null) addImage(name, image.asAndroidBitmap())
 }
 
-private fun markFeatures(marks: List<MapMarker>): List<Feature> = marks.map { m ->
+private fun markFeatures(marks: List<MapMarker>): List<Feature> = marks.mapIndexed { i, m ->
     Feature.fromGeometry(Point.fromLngLat(m.lon, m.lat)).apply {
         addStringProperty("icon", m.icon)
         addNumberProperty("rot", m.rotation)
         addNumberProperty("alpha", m.alpha)
         addStringProperty("anchor", if (m.bottom) "bottom" else "center")
         addBooleanProperty("turns", m.turns)
+        addNumberProperty("sort", i)
     }
 }
 
@@ -240,6 +252,7 @@ private fun Style.setKavGeometry(g: MapGeometry) {
     }
     getSourceAs<GeoJsonSource>(SRC_AREAS)?.setGeoJson(FeatureCollection.fromFeatures(areas))
     getSourceAs<GeoJsonSource>(SRC_LINES)?.setGeoJson(FeatureCollection.fromFeatures(lines))
+    getSourceAs<GeoJsonSource>(SRC_PLACES)?.setGeoJson(FeatureCollection.fromFeatures(markFeatures(g.places)))
     getSourceAs<GeoJsonSource>(SRC_DOTS)?.setGeoJson(FeatureCollection.fromFeatures(dotFeatures(g.dots)))
     getSourceAs<GeoJsonSource>(SRC_MARKS)?.setGeoJson(FeatureCollection.fromFeatures(markFeatures(g.markers)))
 }
