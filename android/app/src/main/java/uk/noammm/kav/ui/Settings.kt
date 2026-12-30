@@ -44,6 +44,7 @@ fun SettingsScreen(model: KavModel, onClose: () -> Unit) {
 
         Group(T("beta", "בטא"))
         BetaChannelRow(model)
+        if (uk.noammm.kav.ClaudeFeedback.on) ClaudeButtonRow(ctx)
         if (uk.noammm.kav.Beta.on) BetaSection(ctx)
 
         Group(T("language", "שפה"))
@@ -481,6 +482,23 @@ private fun BetaChannelRow(model: KavModel) {
             else -> null
         }
         if (note != null) Text(note, fontSize = 12.sp, color = if (on) K.accent else K.dim)
+    }
+}
+
+/** Kav Beta: the floating button that tells Claude what to change; hidden until it's turned on here. */
+@Composable
+private fun ClaudeButtonRow(ctx: android.content.Context) {
+    val on = uk.noammm.kav.ClaudeFeedback.wanted
+    Column(Modifier.fillMaxWidth().padding(horizontal = K.gap3, vertical = K.gap3)) {
+        SwitchRow(
+            T("Claude button", "כפתור Claude"),
+            T(
+                "A round ✳ that floats over every screen: tap it, tap the part you mean, and tell Claude what to change.",
+                "✳ עגול שצף מעל כל המסכים: מקישים עליו, מקישים על החלק הרצוי וכותבים ל-Claude מה לשנות.",
+            ),
+            on,
+            { uk.noammm.kav.ClaudeFeedback.show(ctx, it) },
+        ) { Text("✳", fontSize = 18.sp, color = if (on) K.text else K.dim, fontWeight = FontWeight.Bold) }
     }
 }
 

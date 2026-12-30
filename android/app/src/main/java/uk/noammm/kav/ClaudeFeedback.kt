@@ -50,7 +50,7 @@ import java.net.URL
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
-/** Kav Beta: the always-there Claude button. */
+/** Kav Beta: the floating Claude button and what it sends. */
 const val FLAG_CLAUDE_BUTTON = "claude_button"
 
 /**
@@ -67,13 +67,30 @@ object ClaudeFeedback {
 
     val on: Boolean get() = Beta.flag(FLAG_CLAUDE_BUTTON)
 
+    /**
+     * Whether the floating button shows: only once turned on in Settings, since over the map it sits on
+     * the map's own buttons. Hidden, there's nothing to send from, so Kav doesn't keep its screen either;
+     * reports already sent are still followed ([watch]).
+     */
+    val button: Boolean get() = on && wanted
+    var wanted by mutableStateOf(false)
+        private set
+
+    fun load(ctx: Context) { wanted = store(ctx).getBoolean("button", false) }
+    fun show(ctx: Context, value: Boolean) {
+        wanted = value
+        store(ctx).edit().putBoolean("button", value).apply()
+        if (!value) synchronized(frames) { frames.clear() }
+        Beta.log("claude_button", "on" to value)
+    }
+
     private class Frame(val at: Long, val jpeg: ByteArray)
     private val frames = ArrayDeque<Frame>()
 
     /** Grabs Kav's window about once a second while it's on screen (call from the activity's lifecycle). */
     suspend fun record(activity: Activity) {
         while (true) {
-            if (on) runCatching { grab(activity) }
+            if (button) runCatching { grab(activity) }
             delay(1000)
         }
     }
@@ -225,7 +242,7 @@ object ClaudeFeedback {
 /** The floating Claude button, the "tap what you mean" layer and the message box. Kav Beta only. */
 @Composable
 fun ClaudeOverlay(model: KavModel) {
-    if (!ClaudeFeedback.on) return
+    if (!ClaudeFeedback.button) return
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var size by remember { mutableStateOf(IntSize.Zero) }

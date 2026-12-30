@@ -146,8 +146,8 @@
       "he": "בחירת יעד חדש תוך כדי נסיעה באוטובוס"
     },
     "Claude button": {
-      "en": "Tap a spot in Kav and tell Claude what to fix",
-      "he": "מקישים על מקום ב-Kav ואומרים ל-Claude מה לתקן"
+      "en": "Tell Claude what to fix; turn its button on in Settings",
+      "he": "כותבים ל-Claude מה לתקן; מפעילים את הכפתור בהגדרות"
     },
     "Cycle to a line": {
       "en": "Routes that start with cycling to a line",
