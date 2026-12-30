@@ -127,6 +127,18 @@ def main():
         first = git("log", "--reverse", "--diff-filter=A", "--format=%H", a.head, "--", path).split()
         items.append({"kind": "switch", "name": name, "since": since(first[0]) if first else None})
 
+    # In main's code behind a beta switch, and changed again on the beta branch: one row all the same.
+    rows = {}
+    for i in items:
+        row = rows.setdefault(i["name"]["en"], i)
+        if row is not i:
+            came_in = [n for r in (row, i) for n in (r.get("since"), r.get("until")) if n]
+            if came_in:
+                row["since"] = min(came_in)
+            if came_in and max(came_in) != min(came_in):
+                row["until"] = max(came_in)
+    items = list(rows.values())
+
     # The one judgement in the list: which of these are recommended for prod (the widget's first
     # section). Kept by hand in feature_names.json, by name; anything new starts as "still in beta".
     ready = names.get("recommended", {})
