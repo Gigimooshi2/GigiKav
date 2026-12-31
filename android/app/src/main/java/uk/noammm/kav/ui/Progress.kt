@@ -7,14 +7,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-data class Fix(val lat: Double, val lon: Double, val at: Long, val speed: Float = 0f)
+/** [acc]: good to that many metres, as the phone says (0: it doesn't). A place with no GPS behind it has no [speed]. */
+data class Fix(val lat: Double, val lon: Double, val at: Long, val speed: Float = 0f, val acc: Float = 0f)
 
 private const val FRESH_S = 150L
 
 internal fun Fix.isFresh(now: Long) = now - at <= FRESH_S
 internal fun Fix.distanceTo(p: Pair<Double, Double>) = metres(lat, lon, p.first, p.second)
 internal fun Fix.aboard(shape: List<Pair<Double, Double>>) =
-    shape.size >= 2 && distanceToPath(lat, lon, shape) < 80 && alongPath(lat, lon, shape) >= 60
+    shape.size >= 2 && distanceToPath(lat, lon, shape) < max(80.0, err) && alongPath(lat, lon, shape) >= 60
 
 internal class Flat(lat0: Double, lon0: Double) {
     private val kx = cos(Math.toRadians(lat0)) * 111_320.0
@@ -133,49 +134,76 @@ private fun departureOf(step: Step.Wait, r: Moovit.Resolved, chosen: Map<Int, In
         ?: Moovit.Departure(ride.tripId, ride.dep)
 }
 
-private fun onStep(step: Step, r: Moovit.Resolved, chosen: Map<Int, Int>, fix: Fix): Boolean = when (step) {
+private fun onStep(step: Step, r: Moovit.Resolved, chosen: Map<Int, Int>, now: Long, fix: Fix, track: TripTrack): Boolean = when (step) {
     is Step.Walk -> {
         val start = step.leg.shape.firstOrNull()
-        distanceToPath(fix.lat, fix.lon, step.leg.shape) < ON_WALK_M && (start == null || fix.distanceTo(start) > 100)
+        !fix.rough && distanceToPath(fix.lat, fix.lon, step.leg.shape) < ON_WALK_M && (start == null || fix.distanceTo(start) > 100)
     }
-    is Step.Wait -> stepTarget(step, r, chosen)?.let { fix.distanceTo(it) < 40 } == true
+    is Step.Wait -> !fix.rough && stepTarget(step, r, chosen)?.let { fix.distanceTo(it) < 40 } == true
     is Step.Ride -> {
         val ride = rideOf(step, chosen)
         val shape = ride.shape
-        shape.size >= 2 && distanceToPath(fix.lat, fix.lon, shape) < 50 &&
-            alongPath(fix.lat, fix.lon, shape) > 150 && fix.speed > 5f
+        (shape.size >= 2 && distanceToPath(fix.lat, fix.lon, shape) < 50 &&
+            alongPath(fix.lat, fix.lon, shape) > 150 && fix.speed > 5f) || track.moved(ride)
     }
-    is Step.Arrive -> stepTarget(step, r, chosen)?.let { fix.distanceTo(it) < 40 } == true
+    is Step.Arrive -> stepTarget(step, r, chosen)?.let { track.stayed(it, 40.0, TripTrack.THERE_S, now) } == true
     else -> false
 }
 
-private fun done(step: Step, r: Moovit.Resolved, chosen: Map<Int, Int>, now: Long, live: Fix?, last: Fix?): Boolean {
+private fun done(step: Step, r: Moovit.Resolved, chosen: Map<Int, Int>, now: Long, live: Fix?, track: TripTrack): Boolean {
     val target = stepTarget(step, r, chosen)
     return when (step) {
         is Step.Start -> now >= step.time || (live != null && target != null && live.distanceTo(target) > 60)
-        is Step.Walk -> if (live != null && target != null) live.distanceTo(target) < 40 else now >= step.leg.arr
+        is Step.Walk -> if (live != null && target != null) {
+            val away = live.distanceTo(target)
+            val slack = stationSlack(step.toRide, r, live)
+            // Down in the station: as near as the phone can tell, or somewhere about it once the walk's time is up.
+            away < max(40.0, slack) || (slack > 0 && away < 150 + slack && now >= track.legEnd(step.leg))
+        } else now >= track.legEnd(step.leg)
         is Step.Wait -> {
             val ride = rideOf(step, chosen)
+            // At the station, or somewhere on along the line, as far as a rough place can say.
+            fun about(f: Fix, slack: Double) = target == null || f.distanceTo(target) < 150 + slack ||
+                (slack > 0 && distanceToPath(f.lat, f.lon, ride.shape) < 50 + slack)
             if (live != null && target != null) {
-                val away = live.distanceTo(target)
                 val onRoute = distanceToPath(live.lat, live.lon, ride.shape) < 60
-                onRoute && away > 40 && live.speed > 5f
-            } else {
-                val dep = departureOf(step, r, chosen)
-                dep.status != 3 && now >= dep.timeUtc &&
-                    (target == null || last?.let { it.distanceTo(target) < 150 } == true)
-            }
+                val slack = stationSlack(ride, r, live)
+                (onRoute && live.distanceTo(target) > 40 && live.speed > 5f) || track.moved(ride) ||
+                    (slack > 0 && about(live, slack) && track.left(now))
+            } else (track.left(now) || track.planLeft(departureOf(step, r, chosen), now)) &&
+                (target == null || track.last?.let { about(it, stationSlack(ride, r, it)) } == true)
         }
         is Step.Ride -> {
             val ride = rideOf(step, chosen)
+            val end = ride.shape.lastOrNull()
             if (live != null && passingBy(ride, r, live)) false
-            else (live != null && ride.shape.isNotEmpty() && live.distanceTo(ride.shape.last()) < 60) ||
-                if (live != null && target != null) live.distanceTo(target) < 45 else now >= ride.arr + 60
+            else if (live != null && stationSlack(ride, r, live) > 0)
+                listOfNotNull(end, target).any { track.stayed(it, 60.0, TripTrack.THERE_S, now, rough = true) }
+            else (live != null && end != null && live.distanceTo(end) < 60) ||
+                if (live != null && target != null) live.distanceTo(target) < 45 else now >= track.rideEnd(ride) + 60
         }
-        is Step.Taxi -> if (live != null && target != null) live.distanceTo(target) < 45 else now >= step.leg.arr
-        is Step.Cycle -> if (live != null && target != null) live.distanceTo(target) < 45 else now >= step.leg.arr
+        is Step.Taxi -> if (live != null && target != null) live.distanceTo(target) < 45 else now >= track.legEnd(step.leg)
+        is Step.Cycle -> if (live != null && target != null) live.distanceTo(target) < 45 else now >= track.legEnd(step.leg)
         is Step.Arrive -> false
     }
+}
+
+/**
+ * The trip's last leg is over and you're there. The trip ends on this, so it takes more than any other
+ * step: at the door for a while; or, with no place good enough to tell, long after you were due.
+ */
+private fun arrived(step: Step, r: Moovit.Resolved, chosen: Map<Int, Int>, now: Long, live: Fix?, track: TripTrack): Boolean {
+    val target = stepTarget(step, r, chosen)
+    if (target != null && track.stayed(target, if (step is Step.Walk) 40.0 else 60.0, TripTrack.THERE_S, now)) return true
+    if (live != null && target != null && (!live.rough || live.distanceTo(target) > 150 + live.err)) return false
+    val due = when (step) {
+        is Step.Walk -> track.legEnd(step.leg)
+        is Step.Ride -> track.rideEnd(rideOf(step, chosen))
+        is Step.Taxi -> track.legEnd(step.leg)
+        is Step.Cycle -> track.legEnd(step.leg)
+        else -> return done(step, r, chosen, now, live, track)
+    }
+    return now >= due + TripTrack.OVERDUE_S
 }
 
 private fun rideLeftBehind(step: Step.Ride, r: Moovit.Resolved, chosen: Map<Int, Int>, fix: Fix): Boolean {
@@ -206,23 +234,33 @@ internal fun journeyProgress(
     chosen: Map<Int, Int>,
     now: Long,
     fix: Fix?,
+    track: TripTrack,
 ): Int {
     if (steps.isEmpty()) return 0
     var i = current.coerceIn(0, steps.lastIndex)
-    val live = fix?.takeIf { it.isFresh(now) }
+    track.follow(steps, i, r, chosen, now, fix)
+    val live = fix?.takeIf { it.isFresh(now) && !it.useless }
+    if (i == steps.lastIndex) i = track.notThere(steps, chosen, live, now) ?: return i
     if (live != null) {
         for (k in steps.lastIndex downTo i + 1) {
-            if (!onStep(steps[k], r, chosen, live)) continue
+            if (!onStep(steps[k], r, chosen, now, live, track)) continue
             if ((i until k).any { j ->
-                    steps[j] is Step.Ride && !done(steps[j], r, chosen, now, live, fix) &&
+                    steps[j] is Step.Ride && !done(steps[j], r, chosen, now, live, track) &&
                         !(j == i && rideLeftBehind(steps[j] as Step.Ride, r, chosen, live))
                 }
             ) continue
             i = k
+            track.reached(steps, i, r, chosen, now)
             break
         }
     }
-    while (i < steps.lastIndex && done(steps[i], r, chosen, now, live, fix)) i++
+    while (i < steps.lastIndex &&
+        if (steps[i + 1] is Step.Arrive) arrived(steps[i], r, chosen, now, live, track) else done(steps[i], r, chosen, now, live, track)
+    ) {
+        track.reached(steps, ++i, r, chosen, now)
+        // Which departures are still to come here is looked at first (follow).
+        if (steps[i] is Step.Wait) break
+    }
     return i
 }
 

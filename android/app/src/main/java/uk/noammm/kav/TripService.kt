@@ -20,6 +20,7 @@ import androidx.core.app.ServiceCompat
 import uk.noammm.kav.data.JourneyFile
 import uk.noammm.kav.ui.Fix
 import uk.noammm.kav.ui.T
+import uk.noammm.kav.ui.TripTrack
 import uk.noammm.kav.ui.buildSteps
 import uk.noammm.kav.ui.journeyProgress
 
@@ -33,6 +34,7 @@ class TripService : Service() {
 
     private var cached: Pair<ActiveJourney, Int>? = null
     private var cachedAt = -1L
+    private var track = "" to TripTrack()   // of the trip with this id
 
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -110,7 +112,7 @@ class TripService : Service() {
 
     private fun onFix(location: Location) {
         if (location.provider == "cached") return
-        val f = Fix(location.latitude, location.longitude, System.currentTimeMillis() / 1000, location.speed)
+        val f = Fix(location.latitude, location.longitude, System.currentTimeMillis() / 1000, location.speed, location.accuracy)
         fix = f
         val shell = TripBridge.fix
         if (shell != null) shell(f) else advance()
@@ -128,8 +130,9 @@ class TripService : Service() {
         if (TripBridge.journey != null) return
         val (journey, step) = journey() ?: return
         val steps = buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
+        if (track.first != journey.trip.guid) track = journey.trip.guid to TripTrack()
         val moved = journeyProgress(
-            steps, step, journey.resolved, journey.chosen, System.currentTimeMillis() / 1000, fix,
+            steps, step, journey.resolved, journey.chosen, System.currentTimeMillis() / 1000, fix, track.second,
         )
         if (moved == step) return
         JourneyFile.save(this, journey, moved)

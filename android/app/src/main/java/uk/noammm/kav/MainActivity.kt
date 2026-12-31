@@ -411,7 +411,12 @@ class KavModel(net: Net? = null, ctx: Context? = null) : ViewModel() {
     }
 
     private var hereLogged = 0L
-    fun locate(lat: Double, lon: Double, speed: Float = 0f) {
+    /** [at]: when you were there (utc seconds), if that isn't now. */
+    fun locate(lat: Double, lon: Double, speed: Float = 0f, acc: Float = 0f, at: Long = System.currentTimeMillis() / 1000) {
+        // A place remembered from before (the phone's last known one) is no news of where you are now,
+        // and neither is one that doesn't say how good it is while there's one that does.
+        val old = at < System.currentTimeMillis() / 1000 - 5
+        fix?.let { if ((old && at < it.at) || (acc <= 0f && it.acc > 0f && at - it.at < 30)) return }
         // Kav Beta: where the app thinks you are, at most every 30 s (trip fixes are logged in detail).
         if (System.currentTimeMillis() - hereLogged > 30_000) {
             hereLogged = System.currentTimeMillis()
@@ -420,7 +425,7 @@ class KavModel(net: Net? = null, ctx: Context? = null) : ViewModel() {
         }
         here = lat to lon
         TripWidget.noteHere(lat, lon)
-        fix = Fix(lat, lon, System.currentTimeMillis() / 1000, speed)
+        fix = Fix(lat, lon, at, speed, acc)
     }
 
     var update by mutableStateOf<Updates.Release?>(null)
@@ -709,7 +714,9 @@ private fun Shell(model: KavModel) {
     LaunchedEffect(journeyActive, lifecycle) {
         if (!journeyActive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val stop = trackLocation(ctx) { model.locate(it.latitude, it.longitude, it.speed) }
+            val stop = trackLocation(ctx) {
+                model.locate(it.latitude, it.longitude, it.speed, it.accuracy, at = if (it.provider == "cached") it.time / 1000 else System.currentTimeMillis() / 1000)
+            }
             try { awaitCancellation() } finally { stop() }
         }
     }
@@ -718,6 +725,7 @@ private fun Shell(model: KavModel) {
         var steps = buildSteps(journey.trip, journey.fromLabel, journey.toLabel)
         var walkVersion = WalkRecal.version
         val offAlerts = OffAlerts()
+        val track = TripTrack()
         while (true) {
             val current = model.activeJourney?.takeIf { it.trip === journey.trip } ?: break
             // A recalculated walk: follow its new path.
@@ -731,7 +739,7 @@ private fun Shell(model: KavModel) {
             val ride = on?.let { boardingChoice(it.ride, it.wait, current.chosen[it.legIndex] ?: 0).first }
             val here = Prefs.alertHere(ctx)
             var due = ride?.let { offAlerts.due(on.legIndex, it, current.resolved, model.fix, now, here) }
-            val next = journeyProgress(steps, model.journeyStep, current.resolved, current.chosen, now, model.fix)
+            val next = journeyProgress(steps, model.journeyStep, current.resolved, current.chosen, now, model.fix, track)
             if (on != null && due == null && next != model.journeyStep) due = offAlerts.ended(on.legIndex, now, here)
             if (ride != null && due != null) tellOff(ctx, due, ride, current, model.fix, now)
             if (next != model.journeyStep) model.journeyStep = next
@@ -756,7 +764,7 @@ private fun Shell(model: KavModel) {
     DisposableEffect(Unit) {
         TripBridge.end = { model.activeJourney = null }
         TripBridge.journey = { model.activeJourney?.let { it to model.journeyStep } }
-        TripBridge.fix = { model.locate(it.lat, it.lon, it.speed) }
+        TripBridge.fix = { model.locate(it.lat, it.lon, it.speed, it.acc) }
         onDispose {
             TripBridge.end = null
             TripBridge.journey = null
@@ -1217,7 +1225,9 @@ fun hasPreciseLocation(ctx: Context): Boolean =
     ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
-fun lastKnownLocation(ctx: Context): Pair<Double, Double>? {
+fun lastKnownLocation(ctx: Context): Pair<Double, Double>? = lastKnown(ctx)?.let { it.latitude to it.longitude }
+
+private fun lastKnown(ctx: Context): Location? {
     if (!hasLocationPermission(ctx)) return null
     return try {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -1225,7 +1235,6 @@ fun lastKnownLocation(ctx: Context): Pair<Double, Double>? {
             .asSequence()
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
             .maxByOrNull { it.time }
-            ?.let { it.latitude to it.longitude }
     } catch (e: SecurityException) { null }
 }
 
@@ -1313,7 +1322,8 @@ fun trackKavLocation(ctx: Context, onFix: (Location) -> Unit): () -> Unit {
         } catch (e: SecurityException) {}
     }
     if (!any) return {}
-    lastKnownLocation(ctx)?.let { (lat, lon) -> onFix(Location("cached").apply { latitude = lat; longitude = lon }) }
+    // Keeps its own time: hours old, it once counted as where you are now.
+    lastKnown(ctx)?.let { onFix(Location(it).apply { provider = "cached"; speed = 0f }) }
     return { runCatching { lm.removeUpdates(listener) } }
 }
 

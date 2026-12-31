@@ -11,6 +11,7 @@ import uk.noammm.kav.ui.Fix
 import uk.noammm.kav.ui.OffAlert
 import uk.noammm.kav.ui.OffAlerts
 import uk.noammm.kav.ui.Step
+import uk.noammm.kav.ui.TripTrack
 import uk.noammm.kav.ui.journeyProgress
 import uk.noammm.kav.ui.pathLength
 import uk.noammm.kav.ui.pointAlong
@@ -120,11 +121,12 @@ class OffAlertsTest {
         )
         val alerts = OffAlerts()
         val given = ArrayList<Pair<OffAlert, Double>>()
+        val track = TripTrack()
         var m = 80.0; var t = now; var step = 2
         while (m < bus.length && step == 2) {
             val fix = bus.fix(m, t)
             alerts.due(2, bus.leg, bus.r, fix, t)?.let { given.add(it to m) }
-            step = journeyProgress(steps, 2, bus.r, emptyMap(), t, fix)
+            step = journeyProgress(steps, 2, bus.r, emptyMap(), t, fix, track)
             if (step != 2) assertTrue("the ride ended ${bus.length - m} m early", bus.length - m < 80)
             m += 22; t += 2
         }
