@@ -40,6 +40,10 @@
     "last_bus": {
       "en": "Last bus here",
       "he": "האוטובוס האחרון כאן"
+    },
+    "pip_ride_map": {
+      "en": "Floating window",
+      "he": "החלון הצף"
     }
   },
   "files": {
@@ -83,7 +87,8 @@
     "Live bus position": "מיקום האוטובוס עכשיו",
     "Get-off alerts": "התראות ירידה",
     "Last bus here": "האוטובוס האחרון כאן",
-    "Claude button": "כפתור Claude"
+    "Claude button": "כפתור Claude",
+    "Boarding and arriving": "עלייה והגעה"
   },
   "about": {
     "Ride time": {
@@ -91,8 +96,8 @@
       "he": "בלי זמן ישן מאוטובוס שסטה מהמסלול"
     },
     "Floating window": {
-      "en": "Floating trip window: landscape and tuck-away fixes",
-      "he": "החלון הצף: תיקונים למצב לרוחב ולהצמדה לצד"
+      "en": "Floating trip window: now with the map on a ride too",
+      "he": "החלון הצף של הנסיעה: עכשיו גם עם מפה בזמן נסיעה"
     },
     "Live bus position": {
       "en": "Draws each bus where it should be right now",
@@ -177,6 +182,10 @@
     "Last bus here": {
       "en": "When the last bus of your line really got to this stop",
       "he": "מתי האוטובוס האחרון של הקו באמת הגיע לתחנה"
+    },
+    "Boarding and arriving": {
+      "en": "Knows you're on the train; no trip ends too early",
+      "he": "יודע שעליתם לרכבת ולא מסיים נסיעה מוקדם מדי"
     }
   },
   "recommended": {}

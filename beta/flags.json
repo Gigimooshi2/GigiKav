@@ -11,5 +11,6 @@
   "walk_recal": true,
   "lime_parking": true,
   "soon_routes": true,
-  "last_bus": true
+  "last_bus": true,
+  "pip_ride_map": true
 }

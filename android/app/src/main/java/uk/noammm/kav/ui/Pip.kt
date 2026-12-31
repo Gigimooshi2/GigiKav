@@ -132,6 +132,17 @@ fun PipOverlay(model: KavModel) {
             }
             return@Box
         }
+        // Riding (Kav Beta): the map with you on the line, and under it when to get off.
+        if (steps[index] is Step.Ride && uk.noammm.kav.Beta.flag(FLAG_PIP_RIDE_MAP)) {
+            NavigateMap(
+                journey.trip, journey.resolved, steps[index], journey.chosen, model.here, model.fix, model.heading, now,
+                following = true, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 38.dp), compact = true,
+            )
+            // Every light rail stop is called "תחנת רכבת קלה …": in this little room that would be all of the name you see.
+            RideStrip(detail.replace("תחנת רכבת קלה ", "").ifBlank { title }, cells, liveArrival(steps, index, journey, model.fix, now), Modifier.align(Alignment.BottomStart))
+            return@Box
+        }
         // Drawn for a window about 220 x 104 dp; a smaller one (Android sizes it, and you can pinch it)
         // gets everything scaled down to fit instead of wrapped or cut. The system's large-text
         // setting doesn't apply in here: there's no room for it.
@@ -208,6 +219,46 @@ fun PipOverlay(model: KavModel) {
             }
         }
         }
+        }
+    }
+}
+
+/** Under the ride's map: where you get off and when you arrive, then the stops and minutes left and what comes after. */
+@Composable
+private fun RideStrip(title: String, cells: List<PipCell>, arrival: Pair<Long, Boolean>, modifier: Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val base = androidx.compose.ui.platform.LocalDensity.current
+        val fit = (maxWidth / 220.dp).coerceIn(0.62f, 1f)
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * fit, minOf(base.fontScale, 1f)),
+        ) {
+            Column(Modifier.fillMaxWidth().background(K.bg.copy(alpha = .88f)).padding(horizontal = K.gap3, vertical = 3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, fontSize = 13.sp, lineHeight = 16.sp, color = K.text, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(K.gap2))
+                    Text(T("Arrive ", "הגעה "), fontSize = 11.sp, lineHeight = 14.sp, color = K.dim, maxLines = 1, softWrap = false)
+                    Text(
+                        SimpleDateFormat("HH:mm", Locale.US).format(Date(arrival.first * 1000)), fontSize = 12.sp, lineHeight = 15.sp,
+                        fontWeight = FontWeight.SemiBold, color = if (arrival.second) K.live else K.text, maxLines = 1, softWrap = false,
+                    )
+                }
+                // The minutes and stops left always whole; what comes after the ride gives way.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    cells.firstOrNull()?.let { off ->
+                        val stops = off.label.substringAfter(" · ", "")
+                        if (stops.isNotEmpty()) Text(stops, fontSize = 12.sp, lineHeight = 15.sp, color = off.labelTint ?: K.dim,
+                            fontWeight = if (off.labelTint != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false)
+                        Text((if (stops.isNotEmpty()) " · " else "") + off.value, fontSize = 13.sp, lineHeight = 15.sp,
+                            color = off.tint ?: K.text, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                    cells.drop(1).lastOrNull()?.let { next ->
+                        Text(next.label + " " + next.value, fontSize = 11.sp, lineHeight = 14.sp, color = next.tint ?: K.dim,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            modifier = Modifier.weight(1f).padding(start = K.gap2))
+                    }
+                }
+            }
         }
     }
 }
@@ -298,6 +349,9 @@ private fun androidx.compose.foundation.layout.BoxScope.PipStrip(s: Strip, side:
 
 /** The map in the floating window while walking; on for everyone, can be switched off in the beta. */
 const val FLAG_PIP_MAP = "pip_map"
+
+/** Kav Beta: the map in the floating window on a ride too. */
+const val FLAG_PIP_RIDE_MAP = "pip_ride_map"
 
 /** The floating window shows the walking map: on a walk, or before setting off on one. */
 internal fun pipWalking(steps: List<Step>, index: Int): Boolean {

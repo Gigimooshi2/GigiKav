@@ -894,7 +894,7 @@ private const val CAMERA_FIX_S = 15 * 60L
 
 private fun followFor(
     step: Step?, chosenRide: Moovit.Leg?, fix: Fix?, heading: Float?, now: Long,
-    heldWalk: Boolean = false,
+    heldWalk: Boolean = false, compact: Boolean = false,
 ): Follow? {
     val recent = fix?.takeIf { now - it.at <= CAMERA_FIX_S }
     return when (step) {
@@ -908,7 +908,9 @@ private fun followFor(
         is Step.Ride -> {
             val ride = chosenRide ?: return null
             val at = recent?.takeIf { it.isFresh(now) && it.aboard(ride.shape) } ?: return null
-            Follow(at.lat, at.lon, bearingAlong(at.lat, at.lon, ride.shape) ?: heading ?: 0f, zoom = 18.3f)
+            Follow(at.lat, at.lon, bearingAlong(at.lat, at.lon, ride.shape) ?: heading ?: 0f,
+                // The floating window is a few cm wide: further out, so there's more than one street in it.
+                zoom = if (compact) 16f else 18.3f)
         }
         else -> null
     }
@@ -1007,7 +1009,7 @@ internal fun NavigateMap(
     val mePulse = animateFloatAsState(if (here == null) 0f else 1f, tween(350), label = "meReveal")
     val vehicleAlpha = animateFloatAsState(if (vehicles.isEmpty()) 0f else 1f, tween(350), label = "vehicleReveal")
     val heldWalk = remember(step) { mutableStateOf(false) }
-    val follow = if (following) followFor(step, chosenRide, fix, heading, now, heldWalk.value) else null
+    val follow = if (following) followFor(step, chosenRide, fix, heading, now, heldWalk.value, compact) else null
     SideEffect { heldWalk.value = follow != null && step is Step.Walk }
     val fresh = fix?.takeIf { it.isFresh(now) }
 
